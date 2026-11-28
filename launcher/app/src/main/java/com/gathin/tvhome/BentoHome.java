@@ -340,7 +340,7 @@ final class BentoHome {
         int dockTop = dockTop();
         int bottom = dockTop > 0 ? dockTop - dp(16) : Math.round(root.getHeight() * 0.66f);
         if (bottom - top < dp(200)) return;
-        int bigW = Math.round((W - side * 2) * 0.44f);
+        int bigW = Math.round((W - side * 2) * 0.38f);
         set(big, side, top, bigW, bottom - top);
         int rx = side + bigW + gap, rw = W - side - rx;
         int[] tb = new int[2];
@@ -392,7 +392,7 @@ final class BentoHome {
 
     void onResume() {
         // The newer weather line (feels-like, humidity, high and low) is fetched at once if the cache predates it.
-        if (activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("details2", "").isEmpty()) weatherAt = 0;
+        if (activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("details3", "").isEmpty()) weatherAt = 0;
         feed.load(this::showFeed);
         grid.post(this::place);
         updateGreeting();
@@ -444,7 +444,7 @@ final class BentoHome {
         int innerW = fyScroll.getWidth(), panelH = forYou.getHeight();
         if (innerW <= 0 || panelH <= 0) return false;
         cardGap = dp(16);
-        int textH = dp(52);                                   // the icon and two-line title under the poster
+        int textH = dp(76);                                   // the three-line title and its icon under the poster
         int availH = panelH - dp(16) * 2 - dp(30) - textH;    // padding, the FOR YOU line and its gap
         int n = 3;   // three big posters across
         cardW = (innerW - cardGap * (n - 1)) / n;
@@ -496,9 +496,9 @@ final class BentoHome {
         // Under the poster: the title on up to two lines, the service's small app icon right after its last word.
         TextView title = text(fontMedium, 15, 0xE6FFFFFF);
         title.setSingleLine(false);
-        title.setMaxLines(2);
+        title.setMaxLines(3);
         title.setEllipsize(null);
-        c.addView(title, new LinearLayout.LayoutParams(-1, dp(44)) {{ topMargin = dp(8); }});
+        c.addView(title, new LinearLayout.LayoutParams(-1, dp(66)) {{ topMargin = dp(8); }});
         title.post(() -> title.setText(titleWithLogo(title, item.title, appIcon(item.pkg))));
         android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
         ring.setCornerRadius(12 * density);
@@ -526,7 +526,7 @@ final class BentoHome {
         images.into(fyBg, ForYouFeed.IMAGE_BASE + "w780" + item.backdrop, 780, null);
     }
 
-    /** "Black Mirror [N]": the title, shortened with an ellipsis if needed so it and the icon fit in two lines. */
+    /** "Black Mirror | [N]": the title, shortened with an ellipsis if needed so it and the icon fit in three lines. */
     private CharSequence titleWithLogo(TextView tv, String title, android.graphics.drawable.Drawable icon) {
         int w = tv.getWidth();
         if (icon == null || w <= 0) return title;
@@ -535,11 +535,13 @@ final class BentoHome {
         d.setBounds(0, 0, size, size);
         String t = title;
         while (true) {
-            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(t).append("  \uFFFC");
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(t).append("  |  \uFFFC");
+            sb.setSpan(new android.text.style.ForegroundColorSpan(0x80FFFFFF), sb.length() - 4, sb.length() - 3,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             sb.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_BASELINE),
                     sb.length() - 1, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             android.text.StaticLayout l = android.text.StaticLayout.Builder.obtain(sb, 0, sb.length(), tv.getPaint(), w).build();
-            if (l.getLineCount() <= 2 || t.length() <= 3) return sb;
+            if (l.getLineCount() <= 3 || t.length() <= 3) return sb;
             t = t.substring(0, t.endsWith("…") ? t.length() - 2 : t.length() - 1).trim() + "…";
         }
     }
@@ -658,11 +660,11 @@ final class BentoHome {
                     JSONObject daily = all.optJSONObject("daily");
                     int hi = daily != null ? (int) Math.round(daily.getJSONArray("temperature_2m_max").optDouble(0, t)) : t;
                     int lo = daily != null ? (int) Math.round(daily.getJSONArray("temperature_2m_min").optDouble(0, t)) : t;
-                    String line = "Feels " + feels + "°  ·  H " + hi + "°  L " + lo + "°";
+                    String line = "Feels " + feels + "°  ·  " + hi + "° / " + lo + "°";
                     main.post(() -> {
                         weatherAt = System.currentTimeMillis();
                         activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                                .putInt("temp", t).putInt("code", code).putString("details2", line).putLong("at", weatherAt).apply();
+                                .putInt("temp", t).putInt("code", code).putString("details3", line).putLong("at", weatherAt).apply();
                         showWeather(t, code);
                         scheduleWeather();
                     });
@@ -681,7 +683,7 @@ final class BentoHome {
     private void showWeather(int t, int code) {
         temp.setText(t + "°");
         // The sky on its own line next to the temperature; the city goes under it, so neither is cut short.
-        String extra = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("details2", "");
+        String extra = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("details3", "");
         condition.setText(extra.isEmpty() ? (TextUtils.isEmpty(city) ? sky(code) : sky(code) + "\n" + city) : sky(code) + "\n" + extra);
     }
 
