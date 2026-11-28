@@ -20,8 +20,6 @@ import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -59,15 +57,15 @@ import java.util.regex.Pattern;
  * service and, as text, to Gemini; nothing is stored.
  */
 public final class JarvisActivity extends Activity {
-    private static final String[] MODELS = {"gemini-3.5-flash", "gemini-flash-latest"};
+    private static final String[] MODELS = {"gemini-3.5-flash", "gemini-3.5-flash-lite"};
     private static final int IDLE = 0, LISTENING = 1, THINKING = 2, SPEAKING = 3;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final JSONArray history = new JSONArray();
     private SpeechRecognizer recognizer;
-    private TextToSpeech tts;
-    private boolean ttsReady;
+    private GeminiVoice voice;
+    private String voiceName;
     private Orb orb;
     private TextView status, heard, answer;
     private String name;
@@ -79,6 +77,7 @@ public final class JarvisActivity extends Activity {
         float d = getResources().getDisplayMetrics().density;
         org.json.JSONObject theme = Config.themeJson(this);
         name = theme != null ? theme.optString("greeting_name", "").trim() : "";
+        voiceName = theme != null ? theme.optString("jarvis_voice", "Charon").trim() : "Charon";
 
         FrameLayout root = new FrameLayout(this);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -105,16 +104,6 @@ public final class JarvisActivity extends Activity {
         }});
         setContentView(root);
 
-        tts = new TextToSpeech(this, ok -> {
-            if (ok != TextToSpeech.SUCCESS) return;
-            ttsReady = true;
-            tts.setLanguage(new Locale("en", "IN"));
-            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                @Override public void onStart(String id) { main.post(() -> setState(SPEAKING)); }
-                @Override public void onDone(String id) { main.post(() -> setState(IDLE)); }
-                @Override public void onError(String id) { main.post(() -> setState(IDLE)); }
-            });
-        });
         greetAndListen();
     }
 
@@ -142,7 +131,7 @@ public final class JarvisActivity extends Activity {
             answer.setText("I can't use the microphone yet. Grant it once over ADB: pm grant com.gathin.tvhome android.permission.RECORD_AUDIO");
             return;
         }
-        if (tts != null) tts.stop();
+        stopVoice();
         if (recognizer == null) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener() {
@@ -217,7 +206,9 @@ public final class JarvisActivity extends Activity {
         if (best == null) return false;
         if (go) {
             String pkg = best.activityInfo.packageName;
-            reply("Opening " + best.loadLabel(pm) + ".");
+            // Shown, not spoken: the app opens before a voice would get going.
+            answer.setText("Opening " + best.loadLabel(pm) + ".");
+            setState(IDLE);
             LastOpened.record(this, pkg);
             Intent launch = pm.getLeanbackLaunchIntentForPackage(pkg);
             if (launch != null) {
@@ -294,7 +285,8 @@ public final class JarvisActivity extends Activity {
             JSONObject body = new JSONObject()
                     .put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", system))))
                     .put("contents", history)
-                    .put("generationConfig", new JSONObject().put("maxOutputTokens", 400).put("temperature", 0.7));
+                    .put("generationConfig", new JSONObject().put("maxOutputTokens", 400).put("temperature", 0.7)
+                            .put("thinkingConfig", new JSONObject().put("thinkingLevel", "minimal")));
             c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent").openConnection();
             c.setRequestMethod("POST");
             c.setConnectTimeout(8000);
@@ -305,7 +297,13 @@ public final class JarvisActivity extends Activity {
             try (OutputStream o = c.getOutputStream()) {
                 o.write(body.toString().getBytes(StandardCharsets.UTF_8));
             }
-            if (c.getResponseCode() != 200) return null;
+            int code = c.getResponseCode();
+            if (code == 400 && body.getJSONObject("generationConfig").has("thinkingConfig")) {
+                // A model that does not take the fast-thinking setting: ask again without it.
+                c.disconnect();
+                return geminiPlain(model, key, body);
+            }
+            if (code != 200) return null;
             try (InputStream in = c.getInputStream()) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buf = new byte[8192];
@@ -327,13 +325,83 @@ public final class JarvisActivity extends Activity {
         }
     }
 
-    private void reply(String text) {
-        answer.setText(text);
-        if (ttsReady) {
-            tts.speak(text.replaceFirst("^OPEN:.*\\n", ""), TextToSpeech.QUEUE_FLUSH, null, "jarvis");
-        } else {
-            setState(IDLE);
+    /** Shows and speaks an answer: the text appears with the first sound of the voice, so the two arrive together.
+     *  If Gemini's voice cannot be reached in time, the text is shown alone. */
+    private String geminiPlain(String model, String key, JSONObject body) {
+        HttpURLConnection c = null;
+        try {
+            body.getJSONObject("generationConfig").remove("thinkingConfig");
+            c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent").openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(25000);
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("x-goog-api-key", key);
+            try (OutputStream o = c.getOutputStream()) {
+                o.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            if (c.getResponseCode() != 200) return null;
+            try (InputStream in = c.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                JSONArray parts = new JSONObject(out.toString("UTF-8")).getJSONArray("candidates").getJSONObject(0)
+                        .getJSONObject("content").getJSONArray("parts");
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < parts.length(); i++) {
+                    JSONObject p = parts.getJSONObject(i);
+                    if (!p.optBoolean("thought", false)) sb.append(p.optString("text"));
+                }
+                String s = sb.toString().replaceAll("[*_#`]", "").trim();
+                return s.isEmpty() ? null : s;
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
         }
+    }
+
+    private void reply(String text) {
+        stopVoice();
+        String key = BuildConfig.GEMINI_API_KEY;
+        if (key.isEmpty()) {
+            answer.setText(text);
+            setState(IDLE);
+            return;
+        }
+        setState(THINKING);
+        GeminiVoice v = new GeminiVoice(key, voiceName);
+        voice = v;
+        Runnable showAnyway = () -> { if (voice == v && answer.getText().length() == 0) answer.setText(text); };
+        main.postDelayed(showAnyway, 6000);
+        net.execute(() -> v.speak(text, new GeminiVoice.Callback() {
+            @Override public void onStart() {
+                main.post(() -> {
+                    if (voice != v) return;
+                    main.removeCallbacks(showAnyway);
+                    answer.setText(text);
+                    setState(SPEAKING);
+                });
+            }
+
+            @Override public void onDone(boolean spoke) {
+                main.post(() -> {
+                    if (voice != v) return;
+                    main.removeCallbacks(showAnyway);
+                    if (answer.getText().length() == 0) answer.setText(text);
+                    voice = null;
+                    setState(IDLE);
+                });
+            }
+        }));
+    }
+
+    private void stopVoice() {
+        GeminiVoice v = voice;
+        voice = null;
+        if (v != null) v.stop();
     }
 
     private void setState(int s) {
@@ -362,14 +430,14 @@ public final class JarvisActivity extends Activity {
         super.onPause();
         // Leaving Jarvis ends it: the microphone and the voice are released at once.
         if (recognizer != null) recognizer.cancel();
-        if (tts != null) tts.stop();
+        stopVoice();
         if (!isFinishing()) finish();
     }
 
     @Override
     protected void onDestroy() {
         if (recognizer != null) recognizer.destroy();
-        if (tts != null) tts.shutdown();
+        stopVoice();
         net.shutdownNow();
         orb.stop();
         super.onDestroy();
