@@ -94,8 +94,7 @@ public final class CinemaDream extends DreamService {
         weather.setTypeface(UiFont.get(this, R.string.font_regular));
         weather.setTextColor(0xCCFFFFFF);
         weather.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        weather.setText(weatherLine());
-        corner.addView(weather);
+        // Only the time and the film: nothing else on the picture.
         root.addView(corner, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END) {{
             topMargin = Math.round(36 * d);
             rightMargin = Math.round(48 * d);
@@ -172,7 +171,7 @@ public final class CinemaDream extends DreamService {
                         .setDuration(SLIDE_MS + FADE_MS).setInterpolator(new LinearInterpolator()).start();
                 out.animate().cancel();
                 out.animate().alpha(0f).setDuration(FADE_MS).withEndAction(() -> out.setImageDrawable(null)).start();
-                caption.setText(slide[1].isEmpty() ? "" : slide[1] + "   ·   Images: TMDB");
+                caption.setText(slide[1]);
                 main.postDelayed(this::show, SLIDE_MS);
             });
         });

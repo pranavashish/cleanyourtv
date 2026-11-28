@@ -1103,6 +1103,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onStart();
         stopped = false;
         started = true;
+        if (bento != null) bento.onStart();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(timeReceiver, timeFilter, Context.RECEIVER_NOT_EXPORTED);
         } else {
@@ -1371,6 +1372,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         handler.removeCallbacks(clockCheck);
         stopped = true;
         tileRefresh.onStop();
+        if (bento != null) {
+            bento.onStop();
+            // bento_home (fork): the wallpaper and its frost too. They come back from disk in the background when
+            // Home starts again; the TV's 1.8 GB is better spent on the app in front.
+            wallpaperPlayer.releaseForMemoryPressure();
+            FrostSource.set(null);
+        }
     }
 
     /**

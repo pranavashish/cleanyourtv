@@ -24,7 +24,7 @@ final class ImageCache {
     private final File dir;
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
+    private final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(5 * 1024 * 1024) {
         @Override
         protected int sizeOf(String k, Bitmap b) {
             return b.getByteCount();
@@ -57,6 +57,10 @@ final class ImageCache {
                 if (done != null) done.run();
             });
         });
+    }
+
+    void evictAll() {
+        memory.evictAll();
     }
 
     void close() {

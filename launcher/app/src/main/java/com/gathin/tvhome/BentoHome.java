@@ -404,6 +404,24 @@ final class BentoHome {
         else scheduleWeather();
     }
 
+    /**
+     * Home is hidden behind an app: give back what the panels hold, the decoded posters and backdrop and the glass
+     * textures. The launcher's own trim needs Android's "background" signal, which never comes while the remote-key
+     * helper keeps this process important, so it is done here. Back on Home the posters come from the disk cache.
+     */
+    void onStop() {
+        fyRow.removeAllViews();
+        fyBg.setImageDrawable(null);
+        shownFeed = null;
+        images.evictAll();
+        badges.clear();
+        for (GlassPanel p : panels) p.setLayerType(View.LAYER_TYPE_NONE, null);
+    }
+
+    void onStart() {
+        for (GlassPanel p : panels) p.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+    }
+
     void onPause() {
         main.removeCallbacks(weatherTick);
         main.removeCallbacks(sleepTick);
@@ -530,20 +548,48 @@ final class BentoHome {
     private CharSequence titleWithLogo(TextView tv, String title, android.graphics.drawable.Drawable icon) {
         int w = tv.getWidth();
         if (icon == null || w <= 0) return title;
-        int size = Math.round(tv.getTextSize() * 1.75f);
-        android.graphics.drawable.Drawable d = icon.getConstantState() != null ? icon.getConstantState().newDrawable().mutate() : icon;
-        d.setBounds(0, 0, size, size);
+        int size = Math.round(tv.getTextSize() * 1.6f);
+        android.graphics.drawable.Drawable d = badge(icon, size);
         String t = title;
         while (true) {
             android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(t).append("  |  \uFFFC");
             sb.setSpan(new android.text.style.ForegroundColorSpan(0x80FFFFFF), sb.length() - 4, sb.length() - 3,
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sb.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_BOTTOM),
+            sb.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
                     sb.length() - 1, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             android.text.StaticLayout l = android.text.StaticLayout.Builder.obtain(sb, 0, sb.length(), tv.getPaint(), w).build();
             if (l.getLineCount() <= 3 || t.length() <= 3) return sb;
             t = t.substring(0, t.endsWith("…") ? t.length() - 2 : t.length() - 1).trim() + "…";
         }
+    }
+
+    private final java.util.Map<String, android.graphics.drawable.Drawable> badges = new java.util.HashMap<>();
+
+    /** The app icon as a small badge: rounded corners and a hairline light rim, so it sits on the glass like a chip. */
+    private android.graphics.drawable.Drawable badge(android.graphics.drawable.Drawable icon, int size) {
+        String key = System.identityHashCode(icon) + "@" + size;
+        android.graphics.drawable.Drawable cached = badges.get(key);
+        if (cached != null) return cached;
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        float r = size * 0.24f;
+        android.graphics.Path clip = new android.graphics.Path();
+        clip.addRoundRect(0, 0, size, size, r, r, android.graphics.Path.Direction.CW);
+        c.save();
+        c.clipPath(clip);
+        icon.setBounds(0, 0, size, size);
+        icon.draw(c);
+        c.restore();
+        Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rim.setStyle(Paint.Style.STROKE);
+        rim.setStrokeWidth(Math.max(1f, density));
+        rim.setColor(0x59FFFFFF);
+        float h = rim.getStrokeWidth() / 2f;
+        c.drawRoundRect(h, h, size - h, size - h, r, r, rim);
+        android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(activity.getResources(), b);
+        d.setBounds(0, 0, size, size);
+        badges.put(key, d);
+        return d;
     }
 
     private final java.util.Map<String, android.graphics.drawable.Drawable> icons = new java.util.HashMap<>();
@@ -604,7 +650,8 @@ final class BentoHome {
                 // A CEC device is an HDMI passthrough input with a parent (the port it is on), as the Inputs menu reads it.
                 if (!info.isPassthroughInput() || info.getType() != android.media.tv.TvInputInfo.TYPE_HDMI
                         || info.getParentId() == null || info.isHidden(activity)) continue;
-                if (tim.getInputState(info.getId()) != android.media.tv.TvInputManager.INPUT_STATE_CONNECTED) continue;
+                // On or in standby: a PlayStation asleep on HDMI 1 is still what that input is.
+                if (tim.getInputState(info.getId()) == android.media.tv.TvInputManager.INPUT_STATE_DISCONNECTED) continue;
                 CharSequence label = info.loadLabel(activity);
                 if (label != null && label.length() > 0) {
                     name = label.toString();
