@@ -254,6 +254,17 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/input_key_service" />
         </service>
+        <!-- Fork only (bento_home): the Cinema screensaver, TMDB backdrops with a slow zoom. -->
+        <service
+            android:name=".CinemaDream"
+            android:exported="true"
+            android:label="Cinema"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
         <!-- Fork only (bento_home): the sleep timer's alarms. Not exported: only this app's own alarms reach it. -->
         <receiver
             android:name=".SleepTimer"
