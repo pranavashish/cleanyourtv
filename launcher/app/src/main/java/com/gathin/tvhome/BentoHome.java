@@ -213,6 +213,7 @@ final class BentoHome {
         ask.setText("Just ask.");
         jv.addView(ask, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(6); }});
         jarvis.addView(jv, new FrameLayout.LayoutParams(-1, -1));
+        jarvis.setOnClickListener(v -> activity.startActivity(new Intent(activity, JarvisActivity.class)));
         Orb orb = new Orb(activity);
         jarvis.addView(orb, new FrameLayout.LayoutParams(dp(50), dp(50), Gravity.END | Gravity.CENTER_VERTICAL) {{ rightMargin = dp(20); }});
 
