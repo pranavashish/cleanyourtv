@@ -70,6 +70,7 @@ public final class JarvisActivity extends Activity {
     private String name;
     private int state = IDLE;
     private int silences;
+    private String partial;
     private android.media.AudioManager audio;
     private android.media.AudioFocusRequest focus;
 
@@ -160,27 +161,41 @@ public final class JarvisActivity extends Activity {
                 @Override public void onBufferReceived(byte[] b) { }
                 @Override public void onEndOfSpeech() { setState(THINKING); }
                 @Override public void onError(int error) {
+                    // The recognizer sometimes shows the words and then reports "no speech": use what it heard.
+                    if ((error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                            && partial != null && !partial.trim().isEmpty()) {
+                        String said = partial;
+                        partial = null;
+                        silences = 0;
+                        handle(said);
+                        return;
+                    }
                     setState(IDLE);
                     if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        // Silence ends the conversation quietly: one more try, then it waits for OK.
+                        // Silence ends the conversation quietly: one more try, then it waits for OK. The last answer
+                        // stays on screen; only the status line changes.
                         if (++silences == 1) {
                             main.postDelayed(JarvisActivity.this::listen, 200);
                             return;
                         }
-                        answer.setText("Press OK when you need me.");
+                        if (answer.getText().length() == 0) answer.setText("Press OK when you need me.");
                     } else {
                         answer.setText("The microphone is busy (" + error + "). Press OK to try again.");
                     }
                 }
                 @Override public void onResults(Bundle b) {
                     silences = 0;
+                    partial = null;
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if (r == null || r.isEmpty()) { onError(SpeechRecognizer.ERROR_NO_MATCH); return; }
                     handle(r.get(0));
                 }
                 @Override public void onPartialResults(Bundle b) {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (r != null && !r.isEmpty() && !r.get(0).isEmpty()) heard.setText("“" + r.get(0) + "”");
+                    if (r != null && !r.isEmpty() && !r.get(0).isEmpty()) {
+                        partial = r.get(0);
+                        heard.setText("“" + r.get(0) + "”");
+                    }
                 }
                 @Override public void onEvent(int t, Bundle b) { }
             });
@@ -195,6 +210,7 @@ public final class JarvisActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500)
                 .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        partial = null;
         setState(LISTENING);
         recognizer.startListening(i);
     }
@@ -363,11 +379,11 @@ public final class JarvisActivity extends Activity {
                 + "Use " + who + "'s name now and then, not every time. It is " + now + "; the weather is " + weather + ". "
                 + who + " streams on Netflix, Prime Video and JioHotstar and likes thrillers, action, sci-fi, comedy, "
                 + "superhero films and crime mysteries, not horror or anime; when recommending, name the title and the "
-                + "service. You can control the TV. To play or find something, put one command alone on the first line, "
-                + "then one short spoken sentence: 'PLAY: youtube | <search words>' for any song, music video or video "
-                + "(songs always go to YouTube); 'PLAY: netflix | <title>', 'PLAY: prime | <title>' or "
-                + "'PLAY: jiohotstar | <title>' for a film or show on that service (pick the service it streams on in "
-                + "India); 'OPEN: <app name>' just to open an app. Otherwise, no command line.";
+                + "service. Answer questions and recommendations by just talking; never act unless asked. Only when "
+                + who + " explicitly asks you to play, put on, search or open something, put one command alone on the "
+                + "first line, then one short spoken sentence: 'PLAY: youtube | <search words>' for a song, music video "
+                + "or video (songs always go to YouTube); 'PLAY: netflix | <title>', 'PLAY: prime | <title>' or "
+                + "'PLAY: jiohotstar | <title>' for a film or show on that service; 'OPEN: <app name>' to open an app.";
     }
 
     private String gemini(String model, String key, String system) {

@@ -55,7 +55,8 @@ final class BentoHome {
     private final View header;
     private final View topButtons;
     final FrameLayout layer;
-    private final GlassPanel big, forYou, jarvis, sleep, airplay;
+    private final GlassPanel big, forYou;
+    private final FrameLayout jarvis, sleep, airplay;
     private final android.widget.ImageView fyBg;
     private final TextView fyNow, fyEmpty;
     private final android.widget.HorizontalScrollView fyScroll;
@@ -112,7 +113,7 @@ final class BentoHome {
 
         // ---- big panel: greeting, clock, date, divider, weather
         big = panel();
-        LinearLayout col = column(30, 26);
+        LinearLayout col = column(30, 22);
         greeting = text(regular, 19, 0xE6FFFFFF);
         greeting.setTag(name);
         col.addView(greeting);
@@ -123,7 +124,7 @@ final class BentoHome {
         clock.setFormat24Hour("H:mm");
         clock.setTypeface(light);
         clock.setTextColor(Color.WHITE);
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 92);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 72);
         clock.setIncludeFontPadding(false);
         clock.setLetterSpacing(-0.02f);
         clockRow.addView(clock);
@@ -141,7 +142,7 @@ final class BentoHome {
         date.setFormat24Hour("EEEE, d MMMM");
         date.setTypeface(regular);
         date.setTextColor(0xF2FFFFFF);
-        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         col.addView(date);
         View divider = new View(activity);
         divider.setBackgroundColor(0x40FFFFFF);
@@ -149,18 +150,17 @@ final class BentoHome {
         // Temperature and sky side by side, as one line under the divider.
         LinearLayout weatherRow = new LinearLayout(activity);
         weatherRow.setGravity(Gravity.CENTER_VERTICAL);
-        temp = text(extraLight, 58, Color.WHITE);
+        temp = text(extraLight, 46, Color.WHITE);
         temp.setIncludeFontPadding(false);
         weatherRow.addView(temp);
-        condition = text(regular, 21, 0xE6FFFFFF);
+        condition = text(regular, 18, 0xE6FFFFFF);
         condition.setSingleLine(false);
         condition.setMaxLines(2);
         condition.setLineSpacing(2 * density, 1f);
         weatherRow.addView(condition, new LinearLayout.LayoutParams(0, -2, 1f) {{ leftMargin = dp(16); }});
         col.addView(weatherRow);
-        // Today: feels-like, humidity, high and low, filled in with the weather.
-        details = text(regular, 16, 0xB3FFFFFF);
-        col.addView(details, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(10); }});
+        // Feels-like and the day's high and low: the second line of the weather, under the sky.
+        details = condition;
         big.addView(col, new FrameLayout.LayoutParams(-1, -1));
         big.setFocusable(false);
         big.setClickable(false);
@@ -182,7 +182,7 @@ final class BentoHome {
         scrim.setClipToOutline(true);
         scrim.setOutlineProvider(round(28));
         forYou.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout fy = column(20, 10);
+        LinearLayout fy = column(22, 16);
         LinearLayout fyHead = new LinearLayout(activity);
         fyHead.setGravity(Gravity.CENTER_VERTICAL);
         fyHead.addView(kicker(medium, "FOR YOU"));
@@ -198,7 +198,7 @@ final class BentoHome {
         fyRow = new LinearLayout(activity);
         fyRow.setPadding(dp(2), dp(4), dp(2), dp(2));
         fyScroll.addView(fyRow);
-        fy.addView(fyScroll, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = dp(4); }});
+        fy.addView(fyScroll, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = dp(12); }});
         fyEmpty = text(light, 18, 0xE6FFFFFF);
         fy.addView(fyEmpty, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(10); }});
         forYou.addView(fy, new FrameLayout.LayoutParams(-1, -1));
@@ -206,38 +206,25 @@ final class BentoHome {
         feed = new ForYouFeed(activity, BuildConfig.TMDB_API_KEY);
         fyEmpty.setText(feed.configured() ? "Finding picks for you…" : "Add a TMDB key to see picks");
 
-        jarvis = panel();
-        LinearLayout jv = column(18, 14);
-        jv.addView(kicker(medium, "JARVIS"));
-        TextView ask = text(light, 19, Color.WHITE);
-        ask.setText("Just ask.");
-        jv.addView(ask, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(6); }});
-        jarvis.addView(jv, new FrameLayout.LayoutParams(-1, -1));
-        jarvis.setOnClickListener(v -> activity.startActivity(new Intent(activity, JarvisActivity.class)));
+        // Jarvis, Sleep and AirPlay: three small glass tiles along the bottom of the clock panel.
+        LinearLayout tiles = new LinearLayout(activity);
+        tiles.setClipChildren(false);
+        jarvis = tile(medium, light, "JARVIS", "Ask");
         Orb orb = new Orb(activity);
-        jarvis.addView(orb, new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.END | Gravity.TOP) {{ rightMargin = dp(14); topMargin = dp(12); }});
+        jarvis.addView(orb, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.END | Gravity.BOTTOM) {{ rightMargin = dp(10); bottomMargin = dp(10); }});
+        jarvis.setOnClickListener(v -> activity.startActivity(new Intent(activity, JarvisActivity.class)));
 
         // Sleep timer: OK steps through off, 30, 60 and 90 minutes.
-        sleep = panel();
-        LinearLayout sl = column(18, 14);
-        sl.addView(kicker(medium, "SLEEP · OK"));
-        sleepValue = text(light, 19, Color.WHITE);
-        sl.addView(sleepValue, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(6); }});
-        sleep.addView(sl, new FrameLayout.LayoutParams(-1, -1));
+        sleep = tile(medium, light, "SLEEP", "Off");
+        sleepValue = (TextView) sleep.getTag();
         sleep.setOnClickListener(v -> {
             SleepTimer.set(activity, SleepTimer.next(activity));
             showSleep();
         });
 
         // AirPlay: opens the TV's AirPlay screen (its name and code), for an iPhone or Mac to find it.
-        airplay = panel();
-        LinearLayout ap = column(18, 14);
-        ap.addView(kicker(medium, "AIRPLAY"));
-        TextView apText = text(light, 19, Color.WHITE);
-        apText.setText("From iPhone");
-        ap.addView(apText, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(6); }});
-        airplay.addView(ap, new FrameLayout.LayoutParams(-1, -1));
-        airplay.addView(new AirPlayIcon(activity), new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.END | Gravity.TOP) {{ rightMargin = dp(16); topMargin = dp(14); }});
+        airplay = tile(medium, light, "AIRPLAY", "Open");
+        airplay.addView(new AirPlayIcon(activity), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.END | Gravity.BOTTOM) {{ rightMargin = dp(12); bottomMargin = dp(12); }});
         airplay.setOnClickListener(v -> {
             try {
                 activity.startActivity(new Intent("com.vt.airplay.action.showSettings")
@@ -247,8 +234,14 @@ final class BentoHome {
                 android.widget.Toast.makeText(activity, "AirPlay settings are not on this TV", android.widget.Toast.LENGTH_SHORT).show();
             }
         });
+        for (FrameLayout t : new FrameLayout[]{jarvis, sleep, airplay}) {
+            tiles.addView(t, new LinearLayout.LayoutParams(0, dp(72), 1f) {{ leftMargin = dp(5); rightMargin = dp(5); }});
+        }
+        big.addView(tiles, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM) {{
+            leftMargin = dp(22); rightMargin = dp(22); bottomMargin = dp(18);
+        }});
 
-        panels = new GlassPanel[]{big, forYou, jarvis, sleep, airplay};
+        panels = new GlassPanel[]{big, forYou};
         for (GlassPanel p : panels) layer.addView(p);
 
         root.addView(layer, Math.max(0, root.indexOfChild(findMain(root))), new FrameLayout.LayoutParams(-1, -1));
@@ -347,20 +340,14 @@ final class BentoHome {
         int dockTop = dockTop();
         int bottom = dockTop > 0 ? dockTop - dp(16) : Math.round(root.getHeight() * 0.66f);
         if (bottom - top < dp(200)) return;
-        int bigW = Math.round((W - side * 2) * 0.40f);
+        int bigW = Math.round((W - side * 2) * 0.44f);
         set(big, side, top, bigW, bottom - top);
         int rx = side + bigW + gap, rw = W - side - rx;
         int[] tb = new int[2];
         topButtons.getLocationInWindow(tb);
         int rTop = Math.max(top, tb[1] + topButtons.getHeight() + dp(16));
         int rH = bottom - rTop;
-        int fyH = Math.round((rH - gap) * 0.70f);
-        set(forYou, rx, rTop, rw, fyH);
-        int rowTop = rTop + fyH + gap, rowH = bottom - rowTop;
-        int third = (rw - gap * 2) / 3;
-        set(jarvis, rx, rowTop, third, rowH);
-        set(sleep, rx + third + gap, rowTop, third, rowH);
-        set(airplay, rx + (third + gap) * 2, rowTop, rw - (third + gap) * 2, rowH);
+        set(forYou, rx, rTop, rw, rH);
         // The layer's texture covers only the panels (and room for a focused card's grow), not the whole screen:
         // a third less to blend on every scroll frame.
         ViewGroup.LayoutParams lp = layer.getLayoutParams();
@@ -398,7 +385,7 @@ final class BentoHome {
 
     void onResume() {
         // The newer weather line (feels-like, humidity, high and low) is fetched at once if the cache predates it.
-        if (activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("details", "").isEmpty()) weatherAt = 0;
+        if (activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("details2", "").isEmpty()) weatherAt = 0;
         feed.load(this::showFeed);
         grid.post(this::place);
         updateGreeting();
@@ -450,7 +437,7 @@ final class BentoHome {
             ForYouFeed.Item item = items.get(i);
             View card = card(item, i == 0, i == Math.min(items.size(), 18) - 1);
             if (i == 0) card.setId(fyFirstId);
-            fyRow.addView(card, new LinearLayout.LayoutParams(dp(132), -2) {{ rightMargin = dp(14); }});
+            fyRow.addView(card, new LinearLayout.LayoutParams(dp(200), -2) {{ rightMargin = dp(16); }});
         }
         showFocused(items.get(0));
         if (hadFocus && fyRow.getChildCount() > 0) fyRow.getChildAt(0).requestFocus();
@@ -468,12 +455,12 @@ final class BentoHome {
         art.setClipToOutline(true);
         art.setOutlineProvider(round(9));
         art.setAlpha(0.85f);
-        c.addView(art, new LinearLayout.LayoutParams(-1, dp(74)));
+        c.addView(art, new LinearLayout.LayoutParams(-1, dp(112)));
         images.into(art, ForYouFeed.IMAGE_BASE + "w300" + item.backdrop, 300, null);
-        TextView title = text(fontMedium, 14, 0xE6FFFFFF);
+        TextView title = text(fontMedium, 16, 0xE6FFFFFF);
         title.setText(item.title);
         c.addView(title, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = dp(4); }});
-        TextView label = text(fontMedium, 11, providerColor(item.provider));
+        TextView label = text(fontMedium, 12, providerColor(item.provider));
         label.setText(item.provider.toUpperCase(Locale.ROOT));
         label.setLetterSpacing(0.08f);
         c.addView(label);
@@ -568,7 +555,6 @@ final class BentoHome {
     private void showCachedWeather() {
         SharedPreferences p = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         weatherAt = p.getLong("at", 0);
-        details.setText(p.getString("details", ""));
         if (p.contains("temp")) showWeather(p.getInt("temp", 0), p.getInt("code", 0));
         else {
             temp.setText("--°");
@@ -603,13 +589,12 @@ final class BentoHome {
                     JSONObject daily = all.optJSONObject("daily");
                     int hi = daily != null ? (int) Math.round(daily.getJSONArray("temperature_2m_max").optDouble(0, t)) : t;
                     int lo = daily != null ? (int) Math.round(daily.getJSONArray("temperature_2m_min").optDouble(0, t)) : t;
-                    String line = "Feels " + feels + "°" + (hum >= 0 ? "  ·  " + hum + "% humid" : "") + "  ·  " + hi + "° / " + lo + "°";
+                    String line = "Feels " + feels + "°  ·  H " + hi + "°  L " + lo + "°";
                     main.post(() -> {
                         weatherAt = System.currentTimeMillis();
                         activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                                .putInt("temp", t).putInt("code", code).putString("details", line).putLong("at", weatherAt).apply();
+                                .putInt("temp", t).putInt("code", code).putString("details2", line).putLong("at", weatherAt).apply();
                         showWeather(t, code);
-                        details.setText(line);
                         scheduleWeather();
                     });
                 } finally {
@@ -627,7 +612,8 @@ final class BentoHome {
     private void showWeather(int t, int code) {
         temp.setText(t + "°");
         // The sky on its own line next to the temperature; the city goes under it, so neither is cut short.
-        condition.setText(TextUtils.isEmpty(city) ? sky(code) : sky(code) + "\n" + city);
+        String extra = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("details2", "");
+        condition.setText(extra.isEmpty() ? (TextUtils.isEmpty(city) ? sky(code) : sky(code) + "\n" + city) : sky(code) + "\n" + extra);
     }
 
     /** WMO weather interpretation codes, as Open-Meteo returns them. */
@@ -658,6 +644,31 @@ final class BentoHome {
         // shared texture, every frame of that spring re-rendered all four cards (measured: 15-18 ms of GPU per frame).
         p.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         return p;
+    }
+
+    /** A small glass tile inside the clock panel: a kicker and a value; it lights up when focused. The value view is
+     *  kept as the tile's tag. */
+    private FrameLayout tile(Typeface medium, Typeface light, String kicker, String value) {
+        FrameLayout t = new FrameLayout(activity);
+        t.setFocusable(true);
+        t.setClickable(true);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(18 * density);
+        bg.setColor(0x1FFFFFFF);
+        bg.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
+        t.setBackground(bg);
+        LinearLayout c = column(14, 12);
+        c.addView(kicker(medium, kicker));
+        TextView v = text(light, 19, Color.WHITE);
+        v.setText(value);
+        c.addView(v, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(4); }});
+        t.addView(c, new FrameLayout.LayoutParams(-1, -1));
+        t.setTag(v);
+        t.setOnFocusChangeListener((view, has) -> {
+            bg.setColor(has ? 0x4DFFFFFF : 0x1FFFFFFF);
+            bg.setStroke(has ? dp(2.5f) : Math.max(1, dp(1)), has ? 0xF2FFFFFF : 0x33FFFFFF);
+        });
+        return t;
     }
 
     private LinearLayout column(int padH, int padV) {
