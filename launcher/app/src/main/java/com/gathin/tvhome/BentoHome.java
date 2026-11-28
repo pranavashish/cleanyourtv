@@ -65,7 +65,8 @@ final class BentoHome {
     private final ForYouFeed feed;
     private Typeface fontMedium;
     private final int fyFirstId = View.generateViewId();
-    private final TextView sleepValue, details;
+    private final TextView details;
+    private MoonIcon moon;
     private final Runnable sleepTick = this::showSleep;
     private final GlassPanel[] panels;
     private boolean hidden;
@@ -211,8 +212,10 @@ final class BentoHome {
         LinearLayout tiles = new LinearLayout(activity);
         tiles.setClipChildren(false);
         // Sleep timer: OK steps through off, 30, 60 and 90 minutes.
-        sleep = tile(medium, light, "SLEEP", "Off");
-        sleepValue = (TextView) sleep.getTag();
+        // A moon: a half moon while off; set, a full moon with the minutes left on it.
+        sleep = tile(medium, light, null, null);
+        moon = new MoonIcon(activity);
+        sleep.addView(moon, new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER));
         sleep.setOnClickListener(v -> {
             SleepTimer.set(activity, SleepTimer.next(activity));
             showSleep();
@@ -443,9 +446,7 @@ final class BentoHome {
         cardGap = dp(16);
         int textH = dp(40);                                   // title and service lines under the poster
         int availH = panelH - dp(16) * 2 - dp(30) - textH;    // padding, the FOR YOU line and its gap
-        // The fewest cards whose posters still fit the height: the biggest posters the panel can hold.
-        int n = 3;
-        while (n < 6 && ((innerW - cardGap * (n - 1)) / n) * 3 / 2 > availH) n++;
+        int n = 3;   // three big posters across
         cardW = (innerW - cardGap * (n - 1)) / n;
         posterH = Math.min(availH, cardW * 3 / 2);
         sizedW = innerW;
@@ -549,13 +550,14 @@ final class BentoHome {
         main.removeCallbacks(sleepTick);
         long left = SleepTimer.endsAt(activity) - System.currentTimeMillis();
         if (left <= 0) {
-            sleepValue.setText("Off");
+            moon.setMinutes(0);
             return;
         }
         int mins = (int) Math.ceil(left / 60000.0);
-        sleepValue.setText(mins + " min");
+        moon.setMinutes(mins);
         main.postDelayed(sleepTick, Math.max(1000L, left - (mins - 1) * 60000L));
     }
+
 
     /** The Inputs pill names the device on a connected HDMI-CEC input ("PlayStation 5"), as the Inputs menu does. */
     private void showInputName() {
@@ -744,6 +746,47 @@ final class BentoHome {
 
     private int dp(float v) {
         return Math.round(v * density);
+    }
+
+    /** The sleep mark: a half moon (crescent) while off; with a timer, a full moon with the minutes left on it. */
+    static final class MoonIcon extends View {
+        private final Paint body = new Paint(Paint.ANTI_ALIAS_FLAG), cut = new Paint(Paint.ANTI_ALIAS_FLAG),
+                num = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int minutes;
+
+        MoonIcon(Context c) {
+            super(c);
+            cut.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+            num.setColor(0xFF0B1630);
+            num.setTextAlign(Paint.Align.CENTER);
+            num.setTypeface(UiFont.get(c, R.string.font_medium));
+            setLayerType(LAYER_TYPE_HARDWARE, null);   // the crescent's cut needs its own layer
+        }
+
+        void setMinutes(int m) {
+            if (m != minutes) {
+                minutes = m;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            body.setShader(new android.graphics.LinearGradient(0, 0, 0, h, 0xFFFFFFFF, 0xFFA9DCFF, Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f, r = Math.min(w, h) * 0.44f;
+            canvas.drawCircle(cx, cy, r, body);
+            if (minutes <= 0) {
+                canvas.drawCircle(cx + r * 0.55f, cy - r * 0.35f, r * 0.9f, cut);
+                return;
+            }
+            String t = String.valueOf(minutes);
+            num.setTextSize(r * (t.length() > 2 ? 0.75f : 0.95f));
+            canvas.drawText(t, cx, cy - (num.descent() + num.ascent()) / 2f, num);
+        }
     }
 
     /** The AirPlay glyph: a screen outline open at the bottom, with a solid triangle rising into it. */

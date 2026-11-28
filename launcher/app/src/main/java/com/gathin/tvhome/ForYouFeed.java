@@ -46,7 +46,7 @@ final class ForYouFeed {
         }
     }
 
-    private static final String PREFS = "bento_foryou_top";
+    private static final String PREFS = "bento_foryou_chart";
     private static final long REFRESH_MS = 6 * 60 * 60 * 1000L;
     /** Some Indian ISPs reset connections to api.themoviedb.org; TMDB's own second host answers the same API. */
     private static final String[] HOSTS = {"api.tmdb.org", "api.themoviedb.org"};
@@ -98,14 +98,15 @@ final class ForYouFeed {
         // lists[i] holds one call's results in TMDB's popularity order; the merge takes the top of each in turn.
         List<List<JSONObject>> lists = new ArrayList<>();
         for (int i = 0; i < PROVIDERS.length; i++) {
-            // Top rated, like the IMDb charts: highest score first, among titles enough people have rated.
+            // A chart: what is most watched right now (TMDB popularity, updated daily), among well-rated titles with
+            // enough votes, so the list moves with the week the way the IMDb charts do. Refreshed every six hours.
             String common = "watch_region=IN&with_watch_monetization_types=flatrate&with_watch_providers=" + PROVIDERS[i]
-                    + "&sort_by=vote_average.desc&vote_average.gte=7.4&without_genres=27|16";
-            lists.add(tag(get("discover/movie?" + common + "&vote_count.gte=3000&with_genres=" + MOVIE_GENRES), "movie", i));
-            lists.add(tag(get("discover/tv?" + common + "&vote_count.gte=800&with_genres=" + TV_GENRES), "tv", i));
+                    + "&sort_by=popularity.desc&vote_average.gte=7.0&without_genres=27|16";
+            lists.add(tag(get("discover/movie?" + common + "&vote_count.gte=300&with_genres=" + MOVIE_GENRES), "movie", i));
+            lists.add(tag(get("discover/tv?" + common + "&vote_count.gte=150&with_genres=" + TV_GENRES), "tv", i));
             // Superhero films (TMDB keyword 9715) on this service, so Marvel and DC come up even when they are not the
             // most popular action titles this week.
-            lists.add(tag(get("discover/movie?" + common + "&vote_count.gte=3000&with_keywords=9715"), "movie", i));
+            lists.add(tag(get("discover/movie?" + common + "&vote_count.gte=300&with_keywords=9715"), "movie", i));
         }
         JSONArray out = new JSONArray();
         Set<String> seen = new HashSet<>();
