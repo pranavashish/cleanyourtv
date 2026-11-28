@@ -530,7 +530,7 @@ final class BentoHome {
     private CharSequence titleWithLogo(TextView tv, String title, android.graphics.drawable.Drawable icon) {
         int w = tv.getWidth();
         if (icon == null || w <= 0) return title;
-        int size = Math.round(tv.getTextSize() * 1.15f);
+        int size = Math.round(tv.getTextSize() * 1.75f);
         android.graphics.drawable.Drawable d = icon.getConstantState() != null ? icon.getConstantState().newDrawable().mutate() : icon;
         d.setBounds(0, 0, size, size);
         String t = title;
@@ -538,7 +538,7 @@ final class BentoHome {
             android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(t).append("  |  \uFFFC");
             sb.setSpan(new android.text.style.ForegroundColorSpan(0x80FFFFFF), sb.length() - 4, sb.length() - 3,
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sb.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_BASELINE),
+            sb.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_BOTTOM),
                     sb.length() - 1, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             android.text.StaticLayout l = android.text.StaticLayout.Builder.obtain(sb, 0, sb.length(), tv.getPaint(), w).build();
             if (l.getLineCount() <= 3 || t.length() <= 3) return sb;
