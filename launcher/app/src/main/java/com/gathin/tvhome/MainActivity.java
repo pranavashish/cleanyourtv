@@ -733,6 +733,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // A single row never shows the names under its tiles (the title above the row names the app), so the
             // 7dp gap and 22dp label item_app.xml keeps for them would only lift the row: sit it that much lower.
             if (singleRow && !cfg.alwaysShowNames) want += (int) (29 * density);
+            // bento_home (fork): the dock sits lower, so the row under it starts below the screen's edge and shows
+            // only when the owner goes down to it.
+            if (bentoSettings != null && MainActivity.this.dockRow && !singleRow && rowsBelowDock == 0) want += (int) (35 * density);
             if (grid.getPaddingTop() != want) {
                 grid.setPadding(grid.getPaddingLeft(), want, grid.getPaddingRight(), grid.getPaddingBottom());
                 // A vertical grid parks the dock on the new padding line by scrolling (onTileFocused); a sideways

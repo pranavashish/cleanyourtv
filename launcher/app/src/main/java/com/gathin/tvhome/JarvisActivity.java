@@ -69,6 +69,9 @@ public final class JarvisActivity extends Activity {
     private TextView status, heard, answer;
     private String name;
     private int state = IDLE;
+    private int silences;
+    private android.media.AudioManager audio;
+    private android.media.AudioFocusRequest focus;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -111,6 +114,15 @@ public final class JarvisActivity extends Activity {
         lp.gravity = Gravity.CENTER;
         win.setAttributes(lp);
 
+        // While Jarvis is open, whatever was playing pauses (audio focus), so the TV's own sound does not drown the
+        // voice in the microphone. It resumes when Jarvis closes.
+        audio = getSystemService(android.media.AudioManager.class);
+        focus = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).build())
+                .setOnAudioFocusChangeListener(c -> { })
+                .build();
+        audio.requestAudioFocus(focus);
         greetAndListen();
     }
 
@@ -150,12 +162,18 @@ public final class JarvisActivity extends Activity {
                 @Override public void onError(int error) {
                     setState(IDLE);
                     if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        answer.setText("I didn't catch that. Press OK and try again.");
+                        // Silence ends the conversation quietly: one more try, then it waits for OK.
+                        if (++silences == 1) {
+                            main.postDelayed(JarvisActivity.this::listen, 200);
+                            return;
+                        }
+                        answer.setText("Press OK when you need me.");
                     } else {
                         answer.setText("The microphone is busy (" + error + "). Press OK to try again.");
                     }
                 }
                 @Override public void onResults(Bundle b) {
+                    silences = 0;
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if (r == null || r.isEmpty()) { onError(SpeechRecognizer.ERROR_NO_MATCH); return; }
                     handle(r.get(0));
@@ -171,6 +189,11 @@ public final class JarvisActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                // Across a room people pause mid-sentence: wait longer before deciding they have finished.
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         setState(LISTENING);
         recognizer.startListening(i);
@@ -228,6 +251,57 @@ public final class JarvisActivity extends Activity {
         return true;
     }
 
+    /**
+     * PLAY commands. YouTube (and with it every song) opens straight to the search results; Netflix gets its search
+     * link; Prime Video and JioHotstar take no search from other apps on this TV, so they open and Jarvis names the
+     * title to look for.
+     */
+    private boolean play(String cmd, String said) {
+        int bar = cmd.indexOf('|');
+        if (bar < 0) return false;
+        String app = cmd.substring(0, bar).trim().toLowerCase(Locale.ROOT), q = cmd.substring(bar + 1).trim();
+        if (q.isEmpty()) return false;
+        Intent i;
+        String line;
+        switch (app) {
+            case "youtube":
+                i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query="
+                        + android.net.Uri.encode(q))).setPackage("com.google.android.youtube.tv");
+                line = "Here's " + q + " on YouTube.";
+                break;
+            case "netflix":
+                i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("nflx://www.netflix.com/search?q=" + android.net.Uri.encode(q)))
+                        .setPackage("com.netflix.ninja");
+                line = "Finding " + q + " on Netflix.";
+                break;
+            case "prime":
+                i = getPackageManager().getLeanbackLaunchIntentForPackage("com.amazon.amazonvideo.livingroom");
+                line = "Opening Prime Video. Search for " + q + ".";
+                break;
+            case "jiohotstar":
+            case "hotstar":
+                i = getPackageManager().getLeanbackLaunchIntentForPackage("in.startv.hotstar");
+                line = "Opening JioHotstar. Search for " + q + ".";
+                break;
+            default:
+                return false;
+        }
+        if (i == null) return false;
+        Intent go = i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        answer.setText(line);
+        setState(IDLE);
+        main.postDelayed(() -> {
+            try {
+                startActivity(go);
+            } catch (Exception e) {
+                answer.setText("That app didn't open.");
+                return;
+            }
+            finish();
+        }, app.startsWith("prime") || app.contains("hotstar") ? 1800 : 700);
+        return true;
+    }
+
     private void ask(String said) {
         String key = BuildConfig.GEMINI_API_KEY;
         if (key.isEmpty()) {
@@ -258,8 +332,15 @@ public final class JarvisActivity extends Activity {
                     history.put(new JSONObject().put("role", "model").put("parts", new JSONArray().put(new JSONObject().put("text", out))));
                 } catch (Exception ignored) {
                 }
-                // The model may ask the TV to open an app: "OPEN: Netflix" on its first line.
+                // The model may ask the TV to act: "PLAY: youtube | ..." or "OPEN: Netflix" on its first line.
                 String shown = out.trim();
+                if (shown.startsWith("PLAY:")) {
+                    int nl = shown.indexOf('\n');
+                    String cmd = (nl > 0 ? shown.substring(5, nl) : shown.substring(5)).trim();
+                    String rest = nl > 0 ? shown.substring(nl + 1).trim() : "";
+                    if (play(cmd, rest)) return;
+                    shown = rest.isEmpty() ? "I couldn't do that on this TV." : rest;
+                }
                 if (shown.startsWith("OPEN:")) {
                     int nl = shown.indexOf('\n');
                     String app = (nl > 0 ? shown.substring(5, nl) : shown.substring(5)).trim();
@@ -282,8 +363,11 @@ public final class JarvisActivity extends Activity {
                 + "Use " + who + "'s name now and then, not every time. It is " + now + "; the weather is " + weather + ". "
                 + who + " streams on Netflix, Prime Video and JioHotstar and likes thrillers, action, sci-fi, comedy, "
                 + "superhero films and crime mysteries, not horror or anime; when recommending, name the title and the "
-                + "service. If asked to open or play an app, reply with 'OPEN: <app name>' on the first line, then one "
-                + "short sentence.";
+                + "service. You can control the TV. To play or find something, put one command alone on the first line, "
+                + "then one short spoken sentence: 'PLAY: youtube | <search words>' for any song, music video or video "
+                + "(songs always go to YouTube); 'PLAY: netflix | <title>', 'PLAY: prime | <title>' or "
+                + "'PLAY: jiohotstar | <title>' for a film or show on that service (pick the service it streams on in "
+                + "India); 'OPEN: <app name>' just to open an app. Otherwise, no command line.";
     }
 
     private String gemini(String model, String key, String system) {
@@ -399,7 +483,9 @@ public final class JarvisActivity extends Activity {
                     main.removeCallbacks(showAnyway);
                     if (answer.getText().length() == 0) answer.setText(text);
                     voice = null;
-                    setState(IDLE);
+                    // A conversation: once Jarvis has finished speaking, it listens for the reply by itself. Waiting
+                    // until the voice is done keeps it from hearing itself.
+                    if (!isFinishing()) main.postDelayed(JarvisActivity.this::listen, 350);
                 });
             }
         }));
@@ -423,6 +509,7 @@ public final class JarvisActivity extends Activity {
             if (state == LISTENING) {
                 recognizer.stopListening();
             } else {
+                silences = 0;
                 heard.setText("");
                 answer.setText("");
                 listen();
@@ -443,6 +530,7 @@ public final class JarvisActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (audio != null && focus != null) audio.abandonAudioFocusRequest(focus);
         if (recognizer != null) recognizer.destroy();
         stopVoice();
         net.shutdownNow();

@@ -29,6 +29,8 @@
     <!-- Android 11+ package visibility: lets the launcher list the TV apps it shows as tiles, and the
          apps that declare a module card (docs/specs/card.md). -->
     <queries>
+        <!-- Fork only (bento_home): the AirPlay tile opens the TV's AirPlay settings. -->
+        <package android:name="com.mediatek.partner.airplay" />
         <!-- Fork only (Jarvis): the speech recognizer and the text-to-speech engine. -->
         <intent>
             <action android:name="android.speech.RecognitionService" />
