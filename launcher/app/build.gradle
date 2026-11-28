@@ -2,6 +2,17 @@ plugins {
     id 'com.android.application'
 }
 
+// Fork only (bento_home): API keys from launcher/local.properties, which git ignores. Missing keys build as "", and
+// the panels that need them stay as placeholders.
+def localProps = new Properties()
+def localFile = rootProject.file('local.properties')
+if (localFile.exists()) localFile.withInputStream { localProps.load(it) }
+def localKey = { String name ->
+    def v = (localProps.getProperty(name) ?: '').trim()
+    if (v.length() >= 2 && (v.startsWith('"') && v.endsWith('"') || v.startsWith("'") && v.endsWith("'"))) v = v.substring(1, v.length() - 1)
+    return '"' + v.replace('\\', '\\\\').replace('"', '\\"') + '"'
+}
+
 android {
     namespace 'com.gathin.tvhome'
     compileSdk 34
@@ -15,6 +26,12 @@ android {
         targetSdk 34
         versionCode 15
         versionName '3.6'
+        buildConfigField 'String', 'TMDB_API_KEY', localKey('TMDB_API_KEY')
+        buildConfigField 'String', 'GEMINI_API_KEY', localKey('GEMINI_API_KEY')
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     buildTypes {

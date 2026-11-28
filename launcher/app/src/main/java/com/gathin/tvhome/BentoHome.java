@@ -33,6 +33,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,6 +56,14 @@ final class BentoHome {
     private final View topButtons;
     final FrameLayout layer;
     private final GlassPanel big, forYou, jarvis, sleep;
+    private final android.widget.ImageView fyBg;
+    private final TextView fyNow, fyEmpty;
+    private final android.widget.HorizontalScrollView fyScroll;
+    private final LinearLayout fyRow;
+    private final ImageCache images;
+    private final ForYouFeed feed;
+    private Typeface fontMedium;
+    private final int fyFirstId = View.generateViewId();
     private final TextView continueKicker, sleepValue;
     private final LinearLayout continueRow;
     private final Runnable sleepTick = this::showSleep;
@@ -100,6 +109,7 @@ final class BentoHome {
         Typeface extraLight = UiFont.get(activity, R.string.font_extralight);
         Typeface regular = UiFont.get(activity, R.string.font_regular);
         Typeface medium = UiFont.get(activity, R.string.font_medium);
+        fontMedium = medium;
 
         // ---- big panel: greeting, clock, date, divider, weather
         big = panel();
@@ -156,33 +166,62 @@ final class BentoHome {
         big.setClickable(false);
 
         // ---- right column
+        // For you: a carousel of TMDB picks; the focused title's backdrop fills the panel behind the cards.
         forYou = panel();
-        LinearLayout fy = column(22, 18);
-        fy.addView(kicker(medium, "FOR YOU"));
-        TextView fyBody = text(light, 20, 0xF2FFFFFF);
-        fyBody.setText("Picks from Netflix, Prime Video and JioHotstar");
-        fy.addView(fyBody, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(8); }});
+        forYou.setFocusable(false);
+        forYou.setClickable(false);
+        fyBg = new android.widget.ImageView(activity);
+        fyBg.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        fyBg.setAlpha(0.55f);
+        fyBg.setClipToOutline(true);
+        fyBg.setOutlineProvider(round(28));
+        forYou.addView(fyBg, new FrameLayout.LayoutParams(-1, -1));
+        View scrim = new View(activity);
+        scrim.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xB3070B16, 0x26070B16}));
+        scrim.setClipToOutline(true);
+        scrim.setOutlineProvider(round(28));
+        forYou.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout fy = column(20, 10);
+        LinearLayout fyHead = new LinearLayout(activity);
+        fyHead.setGravity(Gravity.CENTER_VERTICAL);
+        fyHead.addView(kicker(medium, "FOR YOU"));
+        fyNow = text(regular, 13, 0xCCFFFFFF);
+        fyNow.setGravity(Gravity.END);
+        fyHead.addView(fyNow, new LinearLayout.LayoutParams(0, -2, 1f) {{ leftMargin = dp(16); }});
+        fy.addView(fyHead, new LinearLayout.LayoutParams(-1, -2));
+        fyScroll = new android.widget.HorizontalScrollView(activity);
+        fyScroll.setHorizontalScrollBarEnabled(false);
+        fyScroll.setSmoothScrollingEnabled(false);   // one jump per card: a glide would re-render the panel per frame
+        fyScroll.setClipToPadding(false);
+        fyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        fyRow = new LinearLayout(activity);
+        fyRow.setPadding(dp(2), dp(4), dp(2), dp(2));
+        fyScroll.addView(fyRow);
+        fy.addView(fyScroll, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = dp(4); }});
+        fyEmpty = text(light, 18, 0xE6FFFFFF);
+        fy.addView(fyEmpty, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(10); }});
         forYou.addView(fy, new FrameLayout.LayoutParams(-1, -1));
+        images = new ImageCache(activity);
+        feed = new ForYouFeed(activity, BuildConfig.TMDB_API_KEY);
+        fyEmpty.setText(feed.configured() ? "Finding picks for you…" : "Add a TMDB key to see picks");
 
         jarvis = panel();
-        LinearLayout jv = column(22, 18);
+        LinearLayout jv = column(22, 14);
         jv.addView(kicker(medium, "JARVIS"));
-        TextView ask = text(light, 24, Color.WHITE);
+        TextView ask = text(light, 21, Color.WHITE);
         ask.setText("Just ask.");
         jv.addView(ask, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(6); }});
         jarvis.addView(jv, new FrameLayout.LayoutParams(-1, -1));
         Orb orb = new Orb(activity);
-        jarvis.addView(orb, new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.END | Gravity.CENTER_VERTICAL) {{ rightMargin = dp(24); }});
+        jarvis.addView(orb, new FrameLayout.LayoutParams(dp(50), dp(50), Gravity.END | Gravity.CENTER_VERTICAL) {{ rightMargin = dp(20); }});
 
         // Sleep timer: OK steps through off, 30, 60 and 90 minutes.
         sleep = panel();
-        LinearLayout sl = column(18, 18);
-        sl.addView(kicker(medium, "SLEEP"));
+        LinearLayout sl = column(18, 14);
+        sl.addView(kicker(medium, "SLEEP · OK"));
         sleepValue = text(light, 21, Color.WHITE);
         sl.addView(sleepValue, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(6); }});
-        TextView slHint = text(regular, 14, 0x99FFFFFF);
-        slHint.setText("OK  30 · 60 · 90");
-        sl.addView(slHint, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(2); }});
         sleep.addView(sl, new FrameLayout.LayoutParams(-1, -1));
         sleep.setOnClickListener(v -> {
             SleepTimer.set(activity, SleepTimer.next(activity));
@@ -197,7 +236,7 @@ final class BentoHome {
         // Down from the top buttons lands on the panels instead of jumping over them to the dock.
         if (topButtons instanceof ViewGroup) {
             ViewGroup bar = (ViewGroup) topButtons;
-            for (int i = 0; i < bar.getChildCount(); i++) bar.getChildAt(i).setNextFocusDownId(forYou.getId());
+            for (int i = 0; i < bar.getChildCount(); i++) bar.getChildAt(i).setNextFocusDownId(fyFirstId);
         }
 
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> place());
@@ -295,7 +334,7 @@ final class BentoHome {
         topButtons.getLocationInWindow(tb);
         int rTop = Math.max(top, tb[1] + topButtons.getHeight() + dp(16));
         int rH = bottom - rTop;
-        int fyH = Math.round((rH - gap) * 0.52f);
+        int fyH = Math.round((rH - gap) * 0.66f);
         set(forYou, rx, rTop, rw, fyH);
         int rowTop = rTop + fyH + gap, rowH = bottom - rowTop;
         int inner = rw - gap;
@@ -338,6 +377,7 @@ final class BentoHome {
     }
 
     void onResume() {
+        feed.load(this::showFeed);
         grid.post(this::place);
         updateGreeting();
         showContinue();
@@ -360,6 +400,8 @@ final class BentoHome {
     }
 
     void close() {
+        feed.close();
+        images.close();
         if (welcome != null) welcome.close();
         FrostSource.unlisten(gridFrost);
         main.removeCallbacks(weatherTick);
@@ -371,6 +413,91 @@ final class BentoHome {
         String part = h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : h < 21 ? "Good evening" : "Good night";
         String name = String.valueOf(greeting.getTag());
         greeting.setText(TextUtils.isEmpty(name) ? part : part + ", " + name);
+    }
+
+    // ---- for you
+
+    private List<ForYouFeed.Item> shownFeed;
+
+    private void showFeed(List<ForYouFeed.Item> items) {
+        if (items.isEmpty() || items == shownFeed) return;
+        shownFeed = items;
+        boolean hadFocus = fyRow.hasFocus();
+        fyRow.removeAllViews();
+        fyEmpty.setVisibility(View.GONE);
+        for (int i = 0; i < Math.min(items.size(), 18); i++) {
+            ForYouFeed.Item item = items.get(i);
+            View card = card(item, i == 0, i == Math.min(items.size(), 18) - 1);
+            if (i == 0) card.setId(fyFirstId);
+            fyRow.addView(card, new LinearLayout.LayoutParams(dp(96), -2) {{ rightMargin = dp(12); }});
+        }
+        showFocused(items.get(0));
+        if (hadFocus && fyRow.getChildCount() > 0) fyRow.getChildAt(0).requestFocus();
+    }
+
+    /** A pick: its backdrop, the title, and the service under it in that service's colour. Focus is instant. */
+    private View card(ForYouFeed.Item item, boolean first, boolean last) {
+        LinearLayout c = new LinearLayout(activity);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setFocusable(true);
+        c.setClickable(true);
+        android.widget.ImageView art = new android.widget.ImageView(activity);
+        art.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        art.setBackgroundColor(0x26FFFFFF);
+        art.setClipToOutline(true);
+        art.setOutlineProvider(round(9));
+        art.setAlpha(0.85f);
+        c.addView(art, new LinearLayout.LayoutParams(-1, dp(54)));
+        images.into(art, ForYouFeed.IMAGE_BASE + "w300" + item.backdrop, 300, null);
+        TextView title = text(fontMedium, 12, 0xE6FFFFFF);
+        title.setText(item.title);
+        c.addView(title, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = dp(4); }});
+        TextView label = text(fontMedium, 10, providerColor(item.provider));
+        label.setText(item.provider.toUpperCase(Locale.ROOT));
+        label.setLetterSpacing(0.08f);
+        c.addView(label);
+        android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+        ring.setCornerRadius(9 * density);
+        ring.setStroke(dp(2.5f), 0xF2FFFFFF);
+        c.setOnFocusChangeListener((v, has) -> {
+            art.setForeground(has ? ring : null);
+            art.setAlpha(has ? 1f : 0.85f);
+            title.setTextColor(has ? Color.WHITE : 0xE6FFFFFF);
+            if (has) showFocused(item);
+        });
+        c.setOnKeyListener((v, keyCode, e) -> e.getAction() == KeyEvent.ACTION_DOWN
+                && (first && keyCode == KeyEvent.KEYCODE_DPAD_LEFT || last && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT));
+        c.setOnClickListener(v -> {
+            LastOpened.record(activity, item.pkg);
+            open(item.pkg);
+        });
+        return c;
+    }
+
+    private void showFocused(ForYouFeed.Item item) {
+        StringBuilder meta = new StringBuilder(item.title);
+        if (!item.year.isEmpty()) meta.append("  ·  ").append(item.year);
+        if (item.rating > 0) meta.append("  ·  ★ ").append(String.format(Locale.US, "%.1f", item.rating));
+        fyNow.setText(meta);
+        images.into(fyBg, ForYouFeed.IMAGE_BASE + "w780" + item.backdrop, 780, null);
+    }
+
+    private static int providerColor(String provider) {
+        switch (provider) {
+            case "Netflix": return 0xFFFF4B55;
+            case "Prime Video": return 0xFF4FC3F7;
+            default: return 0xFF7FA8FF;
+        }
+    }
+
+    private android.view.ViewOutlineProvider round(float radiusDp) {
+        float r = radiusDp * density;
+        return new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
+            }
+        };
     }
 
     // ---- continue watching, sleep, inputs
