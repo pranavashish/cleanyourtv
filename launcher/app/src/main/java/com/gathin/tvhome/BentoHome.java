@@ -493,25 +493,13 @@ final class BentoHome {
         art.setAlpha(0.9f);
         c.addView(art, new LinearLayout.LayoutParams(-1, posterH));
         images.into(art, ForYouFeed.IMAGE_BASE + "w342" + item.poster, 342, null);
-        // Under the poster: the service's own small app icon, a thin divider, then the title on up to two lines.
-        LinearLayout meta = new LinearLayout(activity);
-        meta.setGravity(Gravity.CENTER_VERTICAL);
-        android.widget.ImageView logo = new android.widget.ImageView(activity);
-        logo.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        logo.setClipToOutline(true);
-        logo.setOutlineProvider(round(6));
-        logo.setImageDrawable(appIcon(item.pkg));
-        meta.addView(logo, new LinearLayout.LayoutParams(dp(26), dp(26)));
-        View bar = new View(activity);
-        bar.setBackgroundColor(0x66FFFFFF);
-        meta.addView(bar, new LinearLayout.LayoutParams(Math.max(1, dp(1.5f)), dp(24)) {{ leftMargin = dp(9); rightMargin = dp(9); }});
+        // Under the poster: the title on up to two lines, the service's small app icon right after its last word.
         TextView title = text(fontMedium, 15, 0xE6FFFFFF);
         title.setSingleLine(false);
         title.setMaxLines(2);
-        title.setLineSpacing(0, 1.05f);
-        title.setText(item.title);
-        meta.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        c.addView(meta, new LinearLayout.LayoutParams(-1, dp(44)) {{ topMargin = dp(8); }});
+        title.setEllipsize(null);
+        c.addView(title, new LinearLayout.LayoutParams(-1, dp(44)) {{ topMargin = dp(8); }});
+        title.post(() -> title.setText(titleWithLogo(title, item.title, appIcon(item.pkg))));
         android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
         ring.setCornerRadius(12 * density);
         ring.setStroke(dp(2.5f), 0xF2FFFFFF);
@@ -536,6 +524,24 @@ final class BentoHome {
         if (item.rating > 0) meta.append("  ·  ★ ").append(String.format(Locale.US, "%.1f", item.rating));
         fyNow.setText(meta);
         images.into(fyBg, ForYouFeed.IMAGE_BASE + "w780" + item.backdrop, 780, null);
+    }
+
+    /** "Black Mirror [N]": the title, shortened with an ellipsis if needed so it and the icon fit in two lines. */
+    private CharSequence titleWithLogo(TextView tv, String title, android.graphics.drawable.Drawable icon) {
+        int w = tv.getWidth();
+        if (icon == null || w <= 0) return title;
+        int size = Math.round(tv.getTextSize() * 1.15f);
+        android.graphics.drawable.Drawable d = icon.getConstantState() != null ? icon.getConstantState().newDrawable().mutate() : icon;
+        d.setBounds(0, 0, size, size);
+        String t = title;
+        while (true) {
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(t).append("  \uFFFC");
+            sb.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_BASELINE),
+                    sb.length() - 1, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            android.text.StaticLayout l = android.text.StaticLayout.Builder.obtain(sb, 0, sb.length(), tv.getPaint(), w).build();
+            if (l.getLineCount() <= 2 || t.length() <= 3) return sb;
+            t = t.substring(0, t.endsWith("…") ? t.length() - 2 : t.length() - 1).trim() + "…";
+        }
     }
 
     private final java.util.Map<String, android.graphics.drawable.Drawable> icons = new java.util.HashMap<>();
