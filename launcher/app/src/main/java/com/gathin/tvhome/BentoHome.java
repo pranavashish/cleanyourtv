@@ -444,7 +444,7 @@ final class BentoHome {
         int innerW = fyScroll.getWidth(), panelH = forYou.getHeight();
         if (innerW <= 0 || panelH <= 0) return false;
         cardGap = dp(16);
-        int textH = dp(40);                                   // title and service lines under the poster
+        int textH = dp(52);                                   // the icon and two-line title under the poster
         int availH = panelH - dp(16) * 2 - dp(30) - textH;    // padding, the FOR YOU line and its gap
         int n = 3;   // three big posters across
         cardW = (innerW - cardGap * (n - 1)) / n;
@@ -493,13 +493,25 @@ final class BentoHome {
         art.setAlpha(0.9f);
         c.addView(art, new LinearLayout.LayoutParams(-1, posterH));
         images.into(art, ForYouFeed.IMAGE_BASE + "w342" + item.poster, 342, null);
+        // Under the poster: the service's own small app icon, a thin divider, then the title on up to two lines.
+        LinearLayout meta = new LinearLayout(activity);
+        meta.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView logo = new android.widget.ImageView(activity);
+        logo.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        logo.setClipToOutline(true);
+        logo.setOutlineProvider(round(6));
+        logo.setImageDrawable(appIcon(item.pkg));
+        meta.addView(logo, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        View bar = new View(activity);
+        bar.setBackgroundColor(0x66FFFFFF);
+        meta.addView(bar, new LinearLayout.LayoutParams(Math.max(1, dp(1.5f)), dp(24)) {{ leftMargin = dp(9); rightMargin = dp(9); }});
         TextView title = text(fontMedium, 15, 0xE6FFFFFF);
+        title.setSingleLine(false);
+        title.setMaxLines(2);
+        title.setLineSpacing(0, 1.05f);
         title.setText(item.title);
-        c.addView(title, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = dp(4); }});
-        TextView label = text(fontMedium, 12, providerColor(item.provider));
-        label.setText(item.provider.toUpperCase(Locale.ROOT));
-        label.setLetterSpacing(0.08f);
-        c.addView(label);
+        meta.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        c.addView(meta, new LinearLayout.LayoutParams(-1, dp(44)) {{ topMargin = dp(8); }});
         android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
         ring.setCornerRadius(12 * density);
         ring.setStroke(dp(2.5f), 0xF2FFFFFF);
@@ -524,6 +536,20 @@ final class BentoHome {
         if (item.rating > 0) meta.append("  ·  ★ ").append(String.format(Locale.US, "%.1f", item.rating));
         fyNow.setText(meta);
         images.into(fyBg, ForYouFeed.IMAGE_BASE + "w780" + item.backdrop, 780, null);
+    }
+
+    private final java.util.Map<String, android.graphics.drawable.Drawable> icons = new java.util.HashMap<>();
+
+    /** The installed app's square icon, once per app. */
+    private android.graphics.drawable.Drawable appIcon(String pkg) {
+        if (icons.containsKey(pkg)) return icons.get(pkg);
+        android.graphics.drawable.Drawable d = null;
+        try {
+            d = activity.getPackageManager().getApplicationIcon(pkg);
+        } catch (Exception ignored) {
+        }
+        icons.put(pkg, d);
+        return d;
     }
 
     private static int providerColor(String provider) {
