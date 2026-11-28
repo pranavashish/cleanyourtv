@@ -27,7 +27,6 @@ android {
         versionCode 15
         versionName '3.6'
         buildConfigField 'String', 'TMDB_API_KEY', localKey('TMDB_API_KEY')
-        buildConfigField 'String', 'GEMINI_API_KEY', localKey('GEMINI_API_KEY')
     }
 
     buildFeatures {

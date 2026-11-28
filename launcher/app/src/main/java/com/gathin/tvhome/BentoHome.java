@@ -41,7 +41,7 @@ import java.util.concurrent.Executors;
 /**
  * bento_home (fork feature, off unless a theme sets "bento_home": true): frosted glass panels between the header and
  * the dock. A large panel with the greeting, the clock, the date and the weather, and on the right a For you panel,
- * Jarvis and Sleep. The panels ride up and fade as the grid scrolls, the way game_day's panel does, and take focus
+ * Sleep and AirPlay. The panels ride up and fade as the grid scrolls, the way game_day's panel does, and take focus
  * with Up from the dock; everything below them (dock, grid, keys) is untouched.
  */
 final class BentoHome {
@@ -56,7 +56,7 @@ final class BentoHome {
     private final View topButtons;
     final FrameLayout layer;
     private final GlassPanel big, forYou;
-    private final FrameLayout jarvis, sleep, airplay;
+    private final FrameLayout sleep, airplay;
     private final android.widget.ImageView fyBg;
     private final TextView fyNow, fyEmpty;
     private final android.widget.HorizontalScrollView fyScroll;
@@ -195,8 +195,9 @@ final class BentoHome {
         fyScroll.setSmoothScrollingEnabled(false);   // one jump per card: a glide would re-render the panel per frame
         fyScroll.setClipToPadding(false);
         fyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        fyScroll.setHorizontalFadingEdgeEnabled(false);   // no fade margin: scrolling moves exactly one card
         fyRow = new LinearLayout(activity);
-        fyRow.setPadding(dp(2), dp(4), dp(2), dp(2));
+        fyRow.setPadding(0, dp(4), 0, dp(2));
         fyScroll.addView(fyRow);
         fy.addView(fyScroll, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = dp(12); }});
         fyEmpty = text(light, 18, 0xE6FFFFFF);
@@ -206,14 +207,9 @@ final class BentoHome {
         feed = new ForYouFeed(activity, BuildConfig.TMDB_API_KEY);
         fyEmpty.setText(feed.configured() ? "Finding picks for you…" : "Add a TMDB key to see picks");
 
-        // Jarvis, Sleep and AirPlay: three small glass tiles along the bottom of the clock panel.
+        // Sleep and AirPlay: two small glass tiles along the bottom of the clock panel.
         LinearLayout tiles = new LinearLayout(activity);
         tiles.setClipChildren(false);
-        jarvis = tile(medium, light, "JARVIS", "Ask");
-        Orb orb = new Orb(activity);
-        jarvis.addView(orb, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.END | Gravity.BOTTOM) {{ rightMargin = dp(10); bottomMargin = dp(10); }});
-        jarvis.setOnClickListener(v -> activity.startActivity(new Intent(activity, JarvisActivity.class)));
-
         // Sleep timer: OK steps through off, 30, 60 and 90 minutes.
         sleep = tile(medium, light, "SLEEP", "Off");
         sleepValue = (TextView) sleep.getTag();
@@ -223,8 +219,9 @@ final class BentoHome {
         });
 
         // AirPlay: opens the TV's AirPlay screen (its name and code), for an iPhone or Mac to find it.
-        airplay = tile(medium, light, "AIRPLAY", "Open");
-        airplay.addView(new AirPlayIcon(activity), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.END | Gravity.BOTTOM) {{ rightMargin = dp(12); bottomMargin = dp(12); }});
+        // Just the AirPlay mark, centred, in a soft white-to-ice gradient.
+        airplay = tile(medium, light, null, null);
+        airplay.addView(new AirPlayIcon(activity), new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
         airplay.setOnClickListener(v -> {
             try {
                 activity.startActivity(new Intent("com.vt.airplay.action.showSettings")
@@ -234,7 +231,7 @@ final class BentoHome {
                 android.widget.Toast.makeText(activity, "AirPlay settings are not on this TV", android.widget.Toast.LENGTH_SHORT).show();
             }
         });
-        for (FrameLayout t : new FrameLayout[]{jarvis, sleep, airplay}) {
+        for (FrameLayout t : new FrameLayout[]{sleep, airplay}) {
             tiles.addView(t, new LinearLayout.LayoutParams(0, dp(72), 1f) {{ leftMargin = dp(5); rightMargin = dp(5); }});
         }
         big.addView(tiles, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM) {{
@@ -348,6 +345,13 @@ final class BentoHome {
         int rTop = Math.max(top, tb[1] + topButtons.getHeight() + dp(16));
         int rH = bottom - rTop;
         set(forYou, rx, rTop, rw, rH);
+        // The cards are sized to the panel: when the panel's size settles or changes, size them again.
+        forYou.post(() -> {
+            if (lastFeed != null && (fyScroll.getWidth() != sizedW || forYou.getHeight() != sizedH)) {
+                shownFeed = null;
+                showFeed(lastFeed);
+            }
+        });
         // The layer's texture covers only the panels (and room for a focused card's grow), not the whole screen:
         // a third less to blend on every scroll frame.
         ViewGroup.LayoutParams lp = layer.getLayoutParams();
@@ -427,8 +431,38 @@ final class BentoHome {
 
     private List<ForYouFeed.Item> shownFeed;
 
+    private int cardW, posterH, cardGap;
+
+    /**
+     * Card size so a whole number of posters fills the panel exactly, with equal gaps: the row then starts and ends
+     * flush with the panel, and moving past the last card scrolls by exactly one card, so it stays even.
+     */
+    private boolean sizeCards() {
+        int innerW = fyScroll.getWidth(), panelH = forYou.getHeight();
+        if (innerW <= 0 || panelH <= 0) return false;
+        cardGap = dp(16);
+        int textH = dp(40);                                   // title and service lines under the poster
+        int availH = panelH - dp(16) * 2 - dp(30) - textH;    // padding, the FOR YOU line and its gap
+        // The fewest cards whose posters still fit the height: the biggest posters the panel can hold.
+        int n = 3;
+        while (n < 6 && ((innerW - cardGap * (n - 1)) / n) * 3 / 2 > availH) n++;
+        cardW = (innerW - cardGap * (n - 1)) / n;
+        posterH = Math.min(availH, cardW * 3 / 2);
+        sizedW = innerW;
+        sizedH = panelH;
+        return true;
+    }
+
+    private List<ForYouFeed.Item> lastFeed;
+    private int sizedW, sizedH;
+
     private void showFeed(List<ForYouFeed.Item> items) {
+        if (!items.isEmpty()) lastFeed = items;
         if (items.isEmpty() || items == shownFeed) return;
+        if (!sizeCards()) {
+            fyScroll.post(() -> showFeed(items));
+            return;
+        }
         shownFeed = items;
         boolean hadFocus = fyRow.hasFocus();
         fyRow.removeAllViews();
@@ -437,7 +471,8 @@ final class BentoHome {
             ForYouFeed.Item item = items.get(i);
             View card = card(item, i == 0, i == Math.min(items.size(), 18) - 1);
             if (i == 0) card.setId(fyFirstId);
-            fyRow.addView(card, new LinearLayout.LayoutParams(dp(200), -2) {{ rightMargin = dp(16); }});
+            boolean lastCard = i == Math.min(items.size(), 18) - 1;
+            fyRow.addView(card, new LinearLayout.LayoutParams(cardW, -2) {{ rightMargin = lastCard ? 0 : cardGap; }});
         }
         showFocused(items.get(0));
         if (hadFocus && fyRow.getChildCount() > 0) fyRow.getChildAt(0).requestFocus();
@@ -453,11 +488,11 @@ final class BentoHome {
         art.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
         art.setBackgroundColor(0x26FFFFFF);
         art.setClipToOutline(true);
-        art.setOutlineProvider(round(9));
-        art.setAlpha(0.85f);
-        c.addView(art, new LinearLayout.LayoutParams(-1, dp(112)));
-        images.into(art, ForYouFeed.IMAGE_BASE + "w300" + item.backdrop, 300, null);
-        TextView title = text(fontMedium, 16, 0xE6FFFFFF);
+        art.setOutlineProvider(round(12));
+        art.setAlpha(0.9f);
+        c.addView(art, new LinearLayout.LayoutParams(-1, posterH));
+        images.into(art, ForYouFeed.IMAGE_BASE + "w342" + item.poster, 342, null);
+        TextView title = text(fontMedium, 15, 0xE6FFFFFF);
         title.setText(item.title);
         c.addView(title, new LinearLayout.LayoutParams(-1, -2) {{ topMargin = dp(4); }});
         TextView label = text(fontMedium, 12, providerColor(item.provider));
@@ -465,11 +500,11 @@ final class BentoHome {
         label.setLetterSpacing(0.08f);
         c.addView(label);
         android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
-        ring.setCornerRadius(9 * density);
+        ring.setCornerRadius(12 * density);
         ring.setStroke(dp(2.5f), 0xF2FFFFFF);
         c.setOnFocusChangeListener((v, has) -> {
             art.setForeground(has ? ring : null);
-            art.setAlpha(has ? 1f : 0.85f);
+            art.setAlpha(has ? 1f : 0.9f);
             title.setTextColor(has ? Color.WHITE : 0xE6FFFFFF);
             if (has) showFocused(item);
         });
@@ -657,13 +692,15 @@ final class BentoHome {
         bg.setColor(0x1FFFFFFF);
         bg.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
         t.setBackground(bg);
-        LinearLayout c = column(14, 12);
-        c.addView(kicker(medium, kicker));
-        TextView v = text(light, 19, Color.WHITE);
-        v.setText(value);
-        c.addView(v, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(4); }});
-        t.addView(c, new FrameLayout.LayoutParams(-1, -1));
-        t.setTag(v);
+        if (kicker != null) {
+            LinearLayout c = column(16, 12);
+            c.addView(kicker(medium, kicker));
+            TextView v = text(light, 19, Color.WHITE);
+            v.setText(value);
+            c.addView(v, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(4); }});
+            t.addView(c, new FrameLayout.LayoutParams(-1, -1));
+            t.setTag(v);
+        }
         t.setOnFocusChangeListener((view, has) -> {
             bg.setColor(has ? 0x4DFFFFFF : 0x1FFFFFFF);
             bg.setStroke(has ? dp(2.5f) : Math.max(1, dp(1)), has ? 0xF2FFFFFF : 0x33FFFFFF);
@@ -719,8 +756,14 @@ final class BentoHome {
             line.setStyle(Paint.Style.STROKE);
             line.setStrokeJoin(Paint.Join.ROUND);
             line.setStrokeCap(Paint.Cap.ROUND);
-            line.setColor(0xE6FFFFFF);
-            fill.setColor(0xFFFFFFFF);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            android.graphics.LinearGradient g = new android.graphics.LinearGradient(0, 0, 0, h, 0xFFFFFFFF, 0xFFA9DCFF,
+                    Shader.TileMode.CLAMP);
+            line.setShader(g);
+            fill.setShader(new android.graphics.LinearGradient(0, h * 0.5f, 0, h, 0xFFFFFFFF, 0xFF7FC8FF, Shader.TileMode.CLAMP));
         }
 
         @Override
@@ -746,36 +789,6 @@ final class BentoHome {
             tri.lineTo(w * 0.24f, h * 0.92f);
             tri.close();
             canvas.drawPath(tri, fill);
-        }
-    }
-
-    /** Jarvis's orb: a lit pearl with a faint ring, drawn once (no animation while idle). */
-    static final class Orb extends View {
-        private final Paint body = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        Orb(Context c) {
-            super(c);
-            ring.setStyle(Paint.Style.STROKE);
-            ring.setColor(0x55FFFFFF);
-        }
-
-        @Override
-        protected void onSizeChanged(int w, int h, int ow, int oh) {
-            float r = Math.min(w, h) * 0.36f;
-            body.setShader(new RadialGradient(w * 0.42f, h * 0.38f, r * 1.3f,
-                    new int[]{0xFFFFFFFF, 0xFFD9DDE6, 0xFF8A93A6}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-            ring.setStrokeWidth(Math.max(1f, w * 0.015f));
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy) * 0.72f;
-            canvas.save();
-            canvas.scale(1f, 0.32f, cx, cy);
-            canvas.drawCircle(cx, cy, r * 1.35f, ring);
-            canvas.restore();
-            canvas.drawCircle(cx, cy, r, body);
         }
     }
 }

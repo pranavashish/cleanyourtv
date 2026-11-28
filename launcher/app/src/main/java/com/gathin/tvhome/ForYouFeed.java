@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 
 /**
  * bento_home's For you feed (fork): popular titles in India on Netflix, Prime Video and JioHotstar, in the owner's
- * genres (thriller, action, sci-fi, comedy, superhero, crime and mystery; no horror or animation), from TMDB's discover
+ * genres (thriller, action, sci-fi, comedy, superhero, crime and mystery; no horror or animation), top rated first, from TMDB's discover
  * API. One call per service and kind, plus superhero films, merged so the services take turns; cached for six hours
  * so Home opens with the last feed even offline. Only the API key and these filters are sent.
  */
@@ -31,21 +31,22 @@ final class ForYouFeed {
     }
 
     static final class Item {
-        final String title, kind, year, backdrop, provider, pkg;
+        final String title, kind, year, backdrop, poster, provider, pkg;
         final double rating;
 
-        Item(String title, String kind, String year, double rating, String backdrop, String provider, String pkg) {
+        Item(String title, String kind, String year, double rating, String backdrop, String poster, String provider, String pkg) {
             this.title = title;
             this.kind = kind;
             this.year = year;
             this.rating = rating;
             this.backdrop = backdrop;
+            this.poster = poster;
             this.provider = provider;
             this.pkg = pkg;
         }
     }
 
-    private static final String PREFS = "bento_foryou";
+    private static final String PREFS = "bento_foryou_top";
     private static final long REFRESH_MS = 6 * 60 * 60 * 1000L;
     /** Some Indian ISPs reset connections to api.themoviedb.org; TMDB's own second host answers the same API. */
     private static final String[] HOSTS = {"api.tmdb.org", "api.themoviedb.org"};
@@ -97,13 +98,14 @@ final class ForYouFeed {
         // lists[i] holds one call's results in TMDB's popularity order; the merge takes the top of each in turn.
         List<List<JSONObject>> lists = new ArrayList<>();
         for (int i = 0; i < PROVIDERS.length; i++) {
+            // Top rated, like the IMDb charts: highest score first, among titles enough people have rated.
             String common = "watch_region=IN&with_watch_monetization_types=flatrate&with_watch_providers=" + PROVIDERS[i]
-                    + "&sort_by=popularity.desc&vote_count.gte=150&vote_average.gte=6.3&without_genres=27|16";
-            lists.add(tag(get("discover/movie?" + common + "&with_genres=" + MOVIE_GENRES), "movie", i));
-            lists.add(tag(get("discover/tv?" + common + "&with_genres=" + TV_GENRES), "tv", i));
+                    + "&sort_by=vote_average.desc&vote_average.gte=7.4&without_genres=27|16";
+            lists.add(tag(get("discover/movie?" + common + "&vote_count.gte=3000&with_genres=" + MOVIE_GENRES), "movie", i));
+            lists.add(tag(get("discover/tv?" + common + "&vote_count.gte=800&with_genres=" + TV_GENRES), "tv", i));
             // Superhero films (TMDB keyword 9715) on this service, so Marvel and DC come up even when they are not the
             // most popular action titles this week.
-            lists.add(tag(get("discover/movie?" + common + "&with_keywords=9715"), "movie", i));
+            lists.add(tag(get("discover/movie?" + common + "&vote_count.gte=3000&with_keywords=9715"), "movie", i));
         }
         JSONArray out = new JSONArray();
         Set<String> seen = new HashSet<>();
@@ -112,7 +114,7 @@ final class ForYouFeed {
                 if (round < list.size()) {
                     JSONObject o = list.get(round);
                     String id = o.optString("_kind") + o.optInt("id");
-                    if (o.optString("backdrop_path", "").isEmpty() || !seen.add(id)) continue;
+                    if (o.optString("poster_path", "").isEmpty() || !seen.add(id)) continue;
                     out.put(o);
                 }
             }
@@ -136,6 +138,7 @@ final class ForYouFeed {
                 t.put("year", date.length() >= 4 ? date.substring(0, 4) : "");
                 t.put("rating", o.optDouble("vote_average", 0));
                 t.put("backdrop_path", o.optString("backdrop_path", ""));
+                t.put("poster_path", o.optString("poster_path", ""));
                 t.put("provider", provider);
                 list.add(t);
             } catch (Exception ignored) {
@@ -175,7 +178,7 @@ final class ForYouFeed {
                 JSONObject o = a.getJSONObject(i);
                 int p = Math.max(0, Math.min(PROVIDERS.length - 1, o.optInt("provider")));
                 items.add(new Item(o.optString("title"), o.optString("_kind"), o.optString("year"), o.optDouble("rating"),
-                        o.optString("backdrop_path"), PROVIDER_NAMES[p], PROVIDER_PKGS[p]));
+                        o.optString("backdrop_path"), o.optString("poster_path"), PROVIDER_NAMES[p], PROVIDER_PKGS[p]));
             }
         } catch (Exception ignored) {
         }

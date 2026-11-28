@@ -249,7 +249,6 @@
     <string-array name="app_keys" translatable="false">
         <item>293:com.google.android.youtube.tv</item>
         <item>295:com.amazon.amazonvideo.livingroom</item>
-        <item>scan:606:com.gathin.tvhome/.JarvisActivity</item>
         <item>scan:484:in.startv.hotstar</item>
     </string-array>
 

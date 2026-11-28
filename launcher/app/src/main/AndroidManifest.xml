@@ -9,8 +9,6 @@
 
     <!-- Fork only (bento_home weather): the upstream launcher has no network access. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Fork only (Jarvis): the TV's built-in microphone, only while Jarvis is on screen. Granted over ADB. -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Needed since Android 10 to read the Wi-Fi network name for the network pill. Never requested at
@@ -31,13 +29,6 @@
     <queries>
         <!-- Fork only (bento_home): the AirPlay tile opens the TV's AirPlay settings. -->
         <package android:name="com.mediatek.partner.airplay" />
-        <!-- Fork only (Jarvis): the speech recognizer and the text-to-speech engine. -->
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.TTS_SERVICE" />
-        </intent>
         <!-- The standard settings handlers, so package visibility doesn't hide them and send the pills to a vendor fallback by mistake. -->
         <intent>
             <action android:name="android.settings.SETTINGS" />
@@ -265,15 +256,6 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/input_key_service" />
         </service>
-        <!-- Fork only (bento_home): Jarvis, the voice assistant overlay. Opened from Home's Jarvis panel or a remote
-             button through app_keys; translucent so what was on screen shows dimmed behind it. -->
-        <activity
-            android:name=".JarvisActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTask"
-            android:taskAffinity=".jarvis"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- Fork only (bento_home): the Cinema screensaver, TMDB backdrops with a slow zoom. -->
         <service
             android:name=".CinemaDream"
