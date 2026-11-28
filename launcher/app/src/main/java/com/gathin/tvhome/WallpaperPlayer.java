@@ -48,6 +48,9 @@ final class WallpaperPlayer {
     private final int dimColor;
     /** The picture on screen, released once the next one has been drawn. */
     private Bitmap current;
+    /** bento_home: each decoded wallpaper's frosted copy, until that wallpaper is shown. */
+    private final java.util.Map<Bitmap, Bitmap> frosts =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     private boolean active;
     private boolean closed;
     private boolean loading;
@@ -290,6 +293,7 @@ final class WallpaperPlayer {
         // The wallpaper covers the whole root; avoid drawing the fallback colour under it.
         root.setBackground(null);
         image.setImageBitmap(bitmap);
+        if (FrostSource.enabled) FrostSource.set(frosts.remove(bitmap));
         if (old != null && old != bitmap) image.postDelayed(old::recycle, 500);
     }
 
@@ -319,9 +323,13 @@ final class WallpaperPlayer {
             Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), options);
             if (decoded == null) return null;
             if (dimColor != 0) new Canvas(decoded).drawColor(dimColor);
+            // bento_home: the frosted copy is made now, while the pixels can still be read.
+            Bitmap frost = FrostSource.enabled ? FrostSource.make(decoded) : null;
             // One copy in GPU memory instead of a software bitmap plus its texture; the decode stays off the UI
             // thread for rotations, and Home's return no longer uploads 4-8 MB to the GPU.
             Bitmap gpu = decoded.copy(Bitmap.Config.HARDWARE, false);
+            Bitmap shown = gpu != null ? gpu : decoded;
+            if (frost != null) frosts.put(shown, frost);
             if (gpu == null) return decoded;
             decoded.recycle();
             return gpu;

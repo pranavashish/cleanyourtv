@@ -811,6 +811,11 @@ final class Config {
      * start before the card is mounted (seen at every boot on a Xiaomi MiTV-MTEQ0), and without the copy it comes
      * up with the built-in dock order. A missing file on mounted storage still means no overlay.
      */
+    /** The theme's config.json as {@link #load} last read it (its private copy), for keys Config itself does not carry. */
+    static JSONObject themeJson(Context ctx) {
+        return read(new File(ctx.getFilesDir(), FILE_NAME));
+    }
+
     private static JSONObject readOverlay(Context ctx, File file, boolean mounted) {
         File copy = new File(ctx.getFilesDir(), FILE_NAME);
         if (!mounted) return read(copy);

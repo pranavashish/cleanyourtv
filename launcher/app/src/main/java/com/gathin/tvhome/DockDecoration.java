@@ -146,7 +146,46 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             shaderTop = rect.top;
             shaderBottom = rect.bottom;
         }
+        if (FrostSource.enabled) drawFrost(c, parent, radius);
         c.drawRoundRect(rect, radius, radius, band);
         c.drawRoundRect(rect, radius, radius, edge);
+    }
+
+    // bento_home (fork): the band shows its slice of the frosted wallpaper under its tint, like the glass panels.
+    // Drawn on every scroll frame, so nothing here allocates or clips: a bitmap shader fills the rounded rect, and the
+    // rim's gradient is made once for the band's height and only moved.
+    private final android.graphics.Matrix frostMatrix = new android.graphics.Matrix();
+    private final android.graphics.Matrix rimMatrix = new android.graphics.Matrix();
+    private final Paint frostPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private final Paint frostRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final int[] frostAt = new int[2];
+    private android.graphics.Bitmap frostFor;
+    private float rimHeight = -1;
+
+    private void drawFrost(Canvas c, RecyclerView parent, float radius) {
+        android.graphics.Bitmap frost = FrostSource.get();
+        android.view.View window = parent.getRootView();
+        if (frost == null || window == null || window.getWidth() == 0) return;
+        if (frostFor != frost) {
+            frostPaint.setShader(new android.graphics.BitmapShader(frost, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            frostFor = frost;
+        }
+        float W = window.getWidth(), H = window.getHeight();
+        float s = Math.max(W / frost.getWidth(), H / frost.getHeight());
+        parent.getLocationInWindow(frostAt);
+        frostMatrix.setScale(s, s);
+        frostMatrix.postTranslate((W - frost.getWidth() * s) / 2f - frostAt[0], (H - frost.getHeight() * s) / 2f - frostAt[1]);
+        frostPaint.getShader().setLocalMatrix(frostMatrix);
+        c.drawRoundRect(rect, radius, radius, frostPaint);
+        float h = rect.height();
+        if (h != rimHeight) {
+            frostRim.setStyle(Paint.Style.STROKE);
+            frostRim.setStrokeWidth(Math.max(1f, 1.2f * density));
+            frostRim.setShader(new LinearGradient(0, 0, 0, h, 0x99FFFFFF, 0x1FFFFFFF, Shader.TileMode.CLAMP));
+            rimHeight = h;
+        }
+        rimMatrix.setTranslate(0, rect.top);
+        frostRim.getShader().setLocalMatrix(rimMatrix);
+        c.drawRoundRect(rect, radius, radius, frostRim);
     }
 }
