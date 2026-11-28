@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
 /**
  * bento_home (fork feature, off unless a theme sets "bento_home": true): frosted glass panels between the header and
  * the dock. A large panel with the greeting, the clock, the date and the weather, and on the right a For you panel,
- * Jarvis and Music. The panels ride up and fade as the grid scrolls, the way game_day's panel does, and take focus
+ * Jarvis and Sleep. The panels ride up and fade as the grid scrolls, the way game_day's panel does, and take focus
  * with Up from the dock; everything below them (dock, grid, keys) is untouched.
  */
 final class BentoHome {
@@ -54,7 +54,7 @@ final class BentoHome {
     private final View header;
     private final View topButtons;
     final FrameLayout layer;
-    private final GlassPanel big, forYou, jarvis, music, sleep;
+    private final GlassPanel big, forYou, jarvis, sleep;
     private final TextView continueKicker, sleepValue;
     private final LinearLayout continueRow;
     private final Runnable sleepTick = this::showSleep;
@@ -167,33 +167,21 @@ final class BentoHome {
         jarvis = panel();
         LinearLayout jv = column(22, 18);
         jv.addView(kicker(medium, "JARVIS"));
-        TextView ask = text(light, 21, Color.WHITE);
+        TextView ask = text(light, 24, Color.WHITE);
         ask.setText("Just ask.");
         jv.addView(ask, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(6); }});
         jarvis.addView(jv, new FrameLayout.LayoutParams(-1, -1));
         Orb orb = new Orb(activity);
-        jarvis.addView(orb, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.TOP) {{ rightMargin = dp(14); topMargin = dp(14); }});
-
-        music = panel();
-        LinearLayout mu = column(22, 18);
-        mu.addView(kicker(medium, "MUSIC"));
-        TextView nothing = text(light, 19, Color.WHITE);
-        nothing.setText("Nothing playing");
-        mu.addView(nothing, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(6); }});
-        TextView src = text(regular, 14, 0x99FFFFFF);
-        src.setText("YT Music · AirPlay");
-        mu.addView(src, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(2); }});
-        music.addView(mu, new FrameLayout.LayoutParams(-1, -1));
-        music.setOnClickListener(v -> open("com.google.android.youtube.tvmusic"));
+        jarvis.addView(orb, new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.END | Gravity.CENTER_VERTICAL) {{ rightMargin = dp(24); }});
 
         // Sleep timer: OK steps through off, 30, 60 and 90 minutes.
         sleep = panel();
-        LinearLayout sl = column(20, 18);
+        LinearLayout sl = column(18, 18);
         sl.addView(kicker(medium, "SLEEP"));
         sleepValue = text(light, 21, Color.WHITE);
         sl.addView(sleepValue, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(6); }});
         TextView slHint = text(regular, 14, 0x99FFFFFF);
-        slHint.setText("30 · 60 · 90");
+        slHint.setText("OK  30 · 60 · 90");
         sl.addView(slHint, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = dp(2); }});
         sleep.addView(sl, new FrameLayout.LayoutParams(-1, -1));
         sleep.setOnClickListener(v -> {
@@ -201,7 +189,7 @@ final class BentoHome {
             showSleep();
         });
 
-        panels = new GlassPanel[]{big, forYou, jarvis, music, sleep};
+        panels = new GlassPanel[]{big, forYou, jarvis, sleep};
         for (GlassPanel p : panels) layer.addView(p);
 
         root.addView(layer, Math.max(0, root.indexOfChild(findMain(root))), new FrameLayout.LayoutParams(-1, -1));
@@ -216,7 +204,12 @@ final class BentoHome {
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> place());
         // At start the grid can scroll to a restored tile and settle back on the dock by layout alone, with no scroll
         // state change: check after every layout pass too.
-        grid.getViewTreeObserver().addOnGlobalLayoutListener(this::showIfAtRest);
+        // Placement too: after an install the dock row may not be laid out when the root and grid first lay out,
+        // and nothing would place the panels later (they stayed 1x1). set() skips unchanged sizes, so this is cheap.
+        grid.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            place();
+            showIfAtRest();
+        });
         grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
             // Measured on a Hisense songshan (Android 11): blending the glass texture over the scrolling grid and the
             // wallpaper is more than its GPU does in a frame, so the panels are not drawn at all while the grid is
@@ -260,6 +253,9 @@ final class BentoHome {
 
     /** Brings the panels back once the grid sits on the dock again. */
     private void showIfAtRest() {
+        // At start the grid can still be scrolled through every layout pass and glide back to the dock afterwards,
+        // which lays nothing out: place the panels here as well (cheap when nothing changed).
+        place();
         if (!hidden || grid.canScrollVertically(-1)) return;
         hidden = false;
         // The panels never moved while hidden, so their frost still lines up and their textures are reused. The
@@ -302,11 +298,10 @@ final class BentoHome {
         int fyH = Math.round((rH - gap) * 0.52f);
         set(forYou, rx, rTop, rw, fyH);
         int rowTop = rTop + fyH + gap, rowH = bottom - rowTop;
-        int inner = rw - gap * 2;
-        int jw = Math.round(inner * 0.33f), mw = Math.round(inner * 0.40f), sw = inner - jw - mw;
+        int inner = rw - gap;
+        int jw = Math.round(inner * 0.62f), sw = inner - jw;
         set(jarvis, rx, rowTop, jw, rowH);
-        set(music, rx + jw + gap, rowTop, mw, rowH);
-        set(sleep, rx + jw + mw + gap * 2, rowTop, sw, rowH);
+        set(sleep, rx + jw + gap, rowTop, sw, rowH);
         // The layer's texture covers only the panels (and room for a focused card's grow), not the whole screen:
         // a third less to blend on every scroll frame.
         ViewGroup.LayoutParams lp = layer.getLayoutParams();
@@ -343,6 +338,7 @@ final class BentoHome {
     }
 
     void onResume() {
+        grid.post(this::place);
         updateGreeting();
         showContinue();
         showSleep();
