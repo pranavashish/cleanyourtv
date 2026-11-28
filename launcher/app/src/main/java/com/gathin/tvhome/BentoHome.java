@@ -511,13 +511,23 @@ final class BentoHome {
         art.setAlpha(0.9f);
         c.addView(art, new LinearLayout.LayoutParams(-1, posterH));
         images.into(art, ForYouFeed.IMAGE_BASE + "w342" + item.poster, 342, null);
-        // Under the poster: the title on up to two lines, the service's small app icon right after its last word.
+        // Under the poster, one row centred on its middle: the title (up to three lines), a thin divider, the app badge.
+        LinearLayout meta = new LinearLayout(activity);
+        meta.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text(fontMedium, 15, 0xE6FFFFFF);
         title.setSingleLine(false);
         title.setMaxLines(3);
-        title.setEllipsize(null);
-        c.addView(title, new LinearLayout.LayoutParams(-1, dp(66)) {{ topMargin = dp(8); }});
-        title.post(() -> title.setText(titleWithLogo(title, item.title, appIcon(item.pkg))));
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setText(item.title);
+        meta.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        View bar = new View(activity);
+        bar.setBackgroundColor(0x59FFFFFF);
+        meta.addView(bar, new LinearLayout.LayoutParams(Math.max(1, dp(1.5f)), dp(28)) {{ leftMargin = dp(10); rightMargin = dp(10); }});
+        android.widget.ImageView logo = new android.widget.ImageView(activity);
+        android.graphics.drawable.Drawable icon = appIcon(item.pkg);
+        if (icon != null) logo.setImageDrawable(badge(icon, dp(38)));
+        meta.addView(logo, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        c.addView(meta, new LinearLayout.LayoutParams(-1, dp(66)) {{ topMargin = dp(8); }});
         android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
         ring.setCornerRadius(12 * density);
         ring.setStroke(dp(2.5f), 0xF2FFFFFF);
@@ -544,24 +554,7 @@ final class BentoHome {
         images.into(fyBg, ForYouFeed.IMAGE_BASE + "w780" + item.backdrop, 780, null);
     }
 
-    /** "Black Mirror | [N]": the title, shortened with an ellipsis if needed so it and the icon fit in three lines. */
-    private CharSequence titleWithLogo(TextView tv, String title, android.graphics.drawable.Drawable icon) {
-        int w = tv.getWidth();
-        if (icon == null || w <= 0) return title;
-        int size = Math.round(tv.getTextSize() * 1.6f);
-        android.graphics.drawable.Drawable d = badge(icon, size);
-        String t = title;
-        while (true) {
-            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(t).append("  |  \uFFFC");
-            sb.setSpan(new android.text.style.ForegroundColorSpan(0x80FFFFFF), sb.length() - 4, sb.length() - 3,
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sb.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
-                    sb.length() - 1, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            android.text.StaticLayout l = android.text.StaticLayout.Builder.obtain(sb, 0, sb.length(), tv.getPaint(), w).build();
-            if (l.getLineCount() <= 3 || t.length() <= 3) return sb;
-            t = t.substring(0, t.endsWith("…") ? t.length() - 2 : t.length() - 1).trim() + "…";
-        }
-    }
+
 
     private final java.util.Map<String, android.graphics.drawable.Drawable> badges = new java.util.HashMap<>();
 
