@@ -414,12 +414,11 @@ final class BentoHome {
         fyBg.setImageDrawable(null);
         shownFeed = null;
         images.evictAll();
-        badges.clear();
-        for (GlassPanel p : panels) p.setLayerType(View.LAYER_TYPE_NONE, null);
     }
 
     void onStart() {
-        for (GlassPanel p : panels) p.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        // Rebuild the posters at once, before the first key press, so their decoding is done by the time focus moves.
+        feed.load(this::showFeed);
     }
 
     void onPause() {

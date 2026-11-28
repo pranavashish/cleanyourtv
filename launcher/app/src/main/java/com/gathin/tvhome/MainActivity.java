@@ -1372,13 +1372,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         handler.removeCallbacks(clockCheck);
         stopped = true;
         tileRefresh.onStop();
-        if (bento != null) {
-            bento.onStop();
-            // bento_home (fork): the wallpaper and its frost too. They come back from disk in the background when
-            // Home starts again; the TV's 1.8 GB is better spent on the app in front.
-            wallpaperPlayer.releaseForMemoryPressure();
-            FrostSource.set(null);
-        }
+        // bento_home (fork): the posters go while an app is in front. The wallpaper, its frost and the glass stay:
+        // rebuilding them made the first moves after returning to Home stutter (measured on the Hisense songshan),
+        // for about 16 MB saved. Android's own trim still releases the wallpaper under real memory pressure.
+        if (bento != null) bento.onStop();
     }
 
     /**
