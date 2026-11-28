@@ -13,7 +13,6 @@ import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -80,29 +79,37 @@ public final class JarvisActivity extends Activity {
         voiceName = theme != null ? theme.optString("jarvis_voice", "Charon").trim() : "Charon";
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xF2050812, 0xEB0A1530, 0xF2050812}));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
         orb = new Orb(this);
-        col.addView(orb, new LinearLayout.LayoutParams(Math.round(230 * d), Math.round(230 * d)));
+        col.addView(orb, new LinearLayout.LayoutParams(Math.round(190 * d), Math.round(190 * d)));
         status = line(R.string.font_medium, 14, 0xB37FD8FF);
         status.setLetterSpacing(0.3f);
         col.addView(status, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = Math.round(14 * d); }});
         heard = line(R.string.font_light, 26, Color.WHITE);
         col.addView(heard, new LinearLayout.LayoutParams(-2, -2) {{ topMargin = Math.round(12 * d); }});
         answer = line(R.string.font_light, 21, 0xE6CFE3FF);
-        answer.setMaxLines(5);
+        answer.setMaxLines(4);
         answer.setLineSpacing(4 * d, 1f);
-        col.addView(answer, new LinearLayout.LayoutParams(Math.round(720 * d), -2) {{ topMargin = Math.round(14 * d); }});
-        root.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        col.addView(answer, new LinearLayout.LayoutParams(Math.round(760 * d), -2) {{ topMargin = Math.round(12 * d); }});
+        root.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         TextView hint = line(R.string.font_regular, 13, 0x80FFFFFF);
         hint.setText("OK  ask again      BACK  close");
         root.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL) {{
-            bottomMargin = Math.round(28 * d);
+            bottomMargin = Math.round(6 * d);
         }});
         setContentView(root);
+        // A window the size of the orb and its text, with Home dimmed behind by the system's dim layer: this TV's
+        // compositor could not keep up with blending a full-screen animated window (about 40 ms a frame).
+        android.view.Window win = getWindow();
+        win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        win.setLayout(Math.round(800 * d), Math.round(470 * d));
+        win.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        android.view.WindowManager.LayoutParams lp = win.getAttributes();
+        lp.dimAmount = 0.82f;
+        lp.gravity = Gravity.CENTER;
+        win.setAttributes(lp);
 
         greetAndListen();
     }
@@ -443,26 +450,34 @@ public final class JarvisActivity extends Activity {
         super.onDestroy();
     }
 
-    /** The orb: a glowing core and three HUD rings turning at their own speeds, swelling with the voice. */
+    /**
+     * The arc reactor HUD. Each layer is drawn once into a bitmap when the view gets its size: the glow, a ring of tick
+     * marks, a segmented data ring, and the reactor's coils. Every frame then only rotates and fades those bitmaps and
+     * draws the core, a few cheap GPU draws. The coils swell with the voice while listening; the data ring spins up
+     * while thinking; the core pulses while Jarvis speaks.
+     */
     static final class Orb extends View {
-        private final Paint core = new Paint(Paint.ANTI_ALIAS_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG),
-                glow = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF box = new RectF();
+        private static final int CYAN = 0xFF5FD4FF, ICE = 0xFFBFF0FF;
         private final ValueAnimator clock = ValueAnimator.ofFloat(0f, 1f);
-        private float level, shown, t;
+        private final Paint draw = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        private final Paint core = new Paint(Paint.ANTI_ALIAS_FLAG), tri = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path triangle = new android.graphics.Path();
+        private android.graphics.Bitmap glow, ticks, data, coils;
+        private float level, shown, t, aTicks, aData, aCoils;
+        private long last;
         private int state;
+        private int tick;
 
         Orb(Context c) {
             super(c);
-            ring.setStyle(Paint.Style.STROKE);
-            ring.setStrokeCap(Paint.Cap.ROUND);
+            tri.setStyle(Paint.Style.STROKE);
+            tri.setStrokeJoin(Paint.Join.ROUND);
             clock.setDuration(1000);
             clock.setRepeatCount(ValueAnimator.INFINITE);
             clock.setInterpolator(new LinearInterpolator());
-            clock.addUpdateListener(a -> {
-                t += 1f / 60f;
-                invalidate();
-            });
+            // 30 frames a second while listening, thinking or speaking (every other vsync), 15 while it only waits
+            // for OK: the slow spin looks the same at a fraction of the work.
+            clock.addUpdateListener(a -> { if ((tick++ & (state == IDLE ? 3 : 1)) == 0) invalidate(); });
             clock.start();
         }
 
@@ -477,36 +492,133 @@ public final class JarvisActivity extends Activity {
 
         void stop() {
             clock.cancel();
+            for (android.graphics.Bitmap b : new android.graphics.Bitmap[]{glow, ticks, data, coils}) if (b != null) b.recycle();
+            glow = ticks = data = coils = null;
         }
 
         @Override
         protected void onSizeChanged(int w, int h, int ow, int oh) {
-            float r = Math.min(w, h) / 2f;
-            glow.setShader(new RadialGradient(w / 2f, h / 2f, r, new int[]{0x6649C6FF, 0x1A2A6CFF, 0x00000000},
-                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            if (w <= 0 || h <= 0) return;
+            int s = Math.min(w, h);
+            float c = s / 2f, r = s / 2f;
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            glow = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888);
+            p.setShader(new RadialGradient(c, c, r, new int[]{0x8030B8FF, 0x2A1E6BFF, 0x00000000}, new float[]{0f, 0.5f, 1f},
+                    Shader.TileMode.CLAMP));
+            new Canvas(glow).drawCircle(c, c, r, p);
+            p.setShader(null);
+
+            // Ticks: 72 marks, every sixth one long, inside a hairline circle.
+            ticks = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas k = new Canvas(ticks);
+            p.setStyle(Paint.Style.STROKE);
+            p.setColor(0x997FD8FF);
+            p.setStrokeWidth(Math.max(1f, r * 0.006f));
+            k.drawCircle(c, c, r * 0.93f, p);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            for (int i = 0; i < 72; i++) {
+                boolean major = i % 6 == 0;
+                p.setStrokeWidth(r * (major ? 0.016f : 0.008f));
+                p.setColor(major ? 0xE6BFF0FF : 0x807FD8FF);
+                k.save();
+                k.rotate(i * 5f, c, c);
+                k.drawLine(c, c - r * 0.90f, c, c - r * (major ? 0.80f : 0.85f), p);
+                k.restore();
+            }
+
+            // Data ring: three long arcs and short blocks between them, like a HUD readout.
+            data = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas d = new Canvas(data);
+            RectF box = new RectF(c - r * 0.70f, c - r * 0.70f, c + r * 0.70f, c + r * 0.70f);
+            p.setStrokeCap(Paint.Cap.BUTT);
+            p.setStrokeWidth(r * 0.05f);
+            p.setColor(0xB35FD4FF);
+            for (int i = 0; i < 3; i++) d.drawArc(box, i * 120f, 78f, false, p);
+            p.setStrokeWidth(r * 0.05f);
+            p.setColor(0xFFBFF0FF);
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 4; j++) d.drawArc(box, i * 120f + 84f + j * 8.5f, 5f, false, p);
+            p.setStrokeWidth(Math.max(1f, r * 0.008f));
+            p.setColor(0x665FD4FF);
+            box.inset(-r * 0.06f, -r * 0.06f);
+            d.drawArc(box, 0, 360, false, p);
+
+            // Coils: ten trapezoid segments around the core, the arc reactor's ring.
+            coils = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas co = new Canvas(coils);
+            p.setStyle(Paint.Style.FILL);
+            android.graphics.Path seg = new android.graphics.Path();
+            float in = r * 0.40f, out = r * 0.54f;
+            for (int i = 0; i < 10; i++) {
+                double a0 = Math.toRadians(i * 36 + 4), a1 = Math.toRadians(i * 36 + 32);
+                seg.reset();
+                seg.moveTo(c + (float) Math.cos(a0) * in, c + (float) Math.sin(a0) * in);
+                seg.lineTo(c + (float) Math.cos(a0 - 0.03) * out, c + (float) Math.sin(a0 - 0.03) * out);
+                seg.lineTo(c + (float) Math.cos(a1 + 0.03) * out, c + (float) Math.sin(a1 + 0.03) * out);
+                seg.lineTo(c + (float) Math.cos(a1) * in, c + (float) Math.sin(a1) * in);
+                seg.close();
+                p.setShader(new RadialGradient(c, c, out, new int[]{0xFFE8FBFF, 0xFF5FD4FF}, new float[]{0.6f, 1f}, Shader.TileMode.CLAMP));
+                co.drawPath(seg, p);
+            }
+            p.setShader(null);
+
+            core.setShader(new RadialGradient(c, c, r * 0.36f, new int[]{0xFFFFFFFF, 0xFFCFF6FF, 0xFF4FC3FF, 0x004FC3FF},
+                    new float[]{0f, 0.35f, 0.75f, 1f}, Shader.TileMode.CLAMP));
+            tri.setStrokeWidth(r * 0.03f);
+            tri.setColor(0xF2FFFFFF);
+            float tr = r * 0.22f;
+            triangle.reset();
+            for (int i = 0; i < 3; i++) {
+                double a = Math.toRadians(-90 + i * 120);
+                float x = c + (float) Math.cos(a) * tr, y = c + (float) Math.sin(a) * tr;
+                if (i == 0) triangle.moveTo(x, y); else triangle.lineTo(x, y);
+            }
+            triangle.close();
+            last = 0;
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f, r = Math.min(w, h) / 2f;
-            float pulse = state == THINKING ? 0.5f + 0.5f * (float) Math.sin(t * 6)
-                    : state == SPEAKING ? 0.5f + 0.5f * (float) Math.sin(t * 9) : 0f;
-            shown += ((state == LISTENING ? level : pulse * 0.6f) - shown) * 0.25f;
-            canvas.drawCircle(cx, cy, r, glow);
-            float coreR = r * (0.26f + 0.08f * shown);
-            core.setShader(new RadialGradient(cx - coreR * 0.3f, cy - coreR * 0.3f, coreR * 1.4f,
-                    new int[]{0xFFFFFFFF, 0xFF8FE3FF, 0xFF2B7FFF}, new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawCircle(cx, cy, coreR, core);
-            float[] radii = {0.48f, 0.66f, 0.84f}, speeds = {70f, -45f, 28f}, sweeps = {250f, 110f, 300f};
-            for (int i = 0; i < 3; i++) {
-                float rr = r * (radii[i] + 0.04f * shown);
-                ring.setStrokeWidth(r * (0.018f + 0.01f * (2 - i)));
-                ring.setColor(i == 1 ? 0xCCFFFFFF : 0xB37FD8FF);
-                box.set(cx - rr, cy - rr, cx + rr, cy + rr);
-                float start = t * speeds[i] * (1f + shown);
-                canvas.drawArc(box, start, sweeps[i], false, ring);
-                canvas.drawArc(box, start + sweeps[i] + 20, 360 - sweeps[i] - 40, false, ring);
-            }
+            if (glow == null) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            float dt = last == 0 ? 0.016f : Math.min(0.05f, (now - last) / 1000f);
+            last = now;
+            t += dt;
+            float pulse = state == SPEAKING ? 0.5f + 0.5f * (float) Math.sin(t * 10)
+                    : state == THINKING ? 0.5f + 0.5f * (float) Math.sin(t * 5) : 0f;
+            shown += ((state == LISTENING ? level : pulse * 0.5f) - shown) * 0.25f;
+            float spin = state == THINKING ? 3f : 1f;
+            aTicks += dt * 6f;
+            aData -= dt * 22f * spin;
+            aCoils += dt * (14f + 60f * shown);
+
+            float s = Math.min(getWidth(), getHeight()), ox = (getWidth() - s) / 2f, oy = (getHeight() - s) / 2f;
+            float c = s / 2f;
+            canvas.save();
+            canvas.translate(ox, oy);
+            draw.setAlpha(Math.round(255 * (0.75f + 0.25f * shown)));
+            canvas.drawBitmap(glow, 0, 0, draw);
+            draw.setAlpha(255);
+            rotated(canvas, ticks, aTicks, c, 1f);
+            rotated(canvas, data, aData, c, 1f + 0.03f * shown);
+            draw.setAlpha(Math.round(255 * (0.8f + 0.2f * shown)));
+            rotated(canvas, coils, aCoils, c, 1f + 0.10f * shown);
+            draw.setAlpha(255);
+            float cs = 1f + 0.12f * shown;
+            canvas.save();
+            canvas.scale(cs, cs, c, c);
+            canvas.drawCircle(c, c, s * 0.18f, core);
+            canvas.drawPath(triangle, tri);
+            canvas.restore();
+            canvas.restore();
+        }
+
+        private void rotated(Canvas canvas, android.graphics.Bitmap b, float angle, float c, float scale) {
+            canvas.save();
+            canvas.rotate(angle, c, c);
+            if (scale != 1f) canvas.scale(scale, scale, c, c);
+            canvas.drawBitmap(b, 0, 0, draw);
+            canvas.restore();
         }
     }
 }

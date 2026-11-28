@@ -74,7 +74,7 @@ final class GeminiVoice {
         try {
             JSONObject body = new JSONObject()
                     .put("contents", new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(new JSONObject()
-                            .put("text", "Say this naturally, in a calm, warm and slightly witty voice, like a friendly butler: " + text)))))
+                            .put("text", text)))))   // the text alone: a style line in front of it gets read out
                     .put("generationConfig", new JSONObject()
                             .put("responseModalities", new JSONArray().put("AUDIO"))
                             .put("speechConfig", new JSONObject().put("voiceConfig", new JSONObject()

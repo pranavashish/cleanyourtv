@@ -271,7 +271,7 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
             android:taskAffinity=".jarvis"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- Fork only (bento_home): the Cinema screensaver, TMDB backdrops with a slow zoom. -->
         <service
             android:name=".CinemaDream"
